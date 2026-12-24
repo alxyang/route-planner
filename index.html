@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shopping route planner</title>
+<meta name="description" content="Paste a list of shops and get the quickest order that reaches each one before it closes.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;800&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="style.css"></head><body>
+<header>
+  <div class="top"><h1>Shopping route planner</h1>
+    <div class="acts"><button id="btn-import">Paste a list</button><button id="btn-copy">Copy plan</button><button id="btn-undo" disabled>Undo</button></div></div>
+  <div class="tabs" id="tabs" role="tablist"></div>
+  <dl id="figs"></dl>
+</header>
+<main>
+  <div id="map" aria-label="Map of the route"></div>
+  <section id="side">
+    <p id="msg" role="status" hidden></p>
+    <div id="bar"></div>
+    <div id="lost"></div>
+    <ol id="list"></ol>
+    <div id="maps"></div>
+    <details id="settings"><summary>Travel settings</summary><div class="grid">
+      <label for="s-traffic">Traffic<select id="s-traffic"><option value="1.4">Light</option><option value="1.8">Normal</option><option value="2.5">Rush hour</option></select></label>
+      <label for="s-walk">Walk legs up to<select id="s-walk"><option value="6">6 min</option><option value="12">12 min</option><option value="18">18 min</option><option value="25">25 min</option></select></label>
+      <label for="s-mode">Rides by<select id="s-mode"><option value="driving">Car</option><option value="two-wheeler">Motorbike</option></select></label>
+      <label for="s-pickup">Wait for each ride<select id="s-pickup"><option value="0">None</option><option value="4">4 min</option><option value="8">8 min</option></select></label>
+    </div><label class="check"><input type="checkbox" id="s-cross"> Let shops move between days when that saves time</label>
+    <p class="note">Ride times use OpenStreetMap roads scaled for traffic, not live traffic. Your plan stays in this browser; looking up an address sends it to OpenStreetMap, and road times are asked for by position. Opening hours are the same every day here, so check holidays.</p></details>
+  </section>
+</main>
+<dialog id="dlg"><form id="imp"><h2>Paste a list</h2>
+  <label for="txt">Day headings, Google Maps links or one “Name, address” per line. “closes 7”, “opens 11” and “optional” are understood.</label>
+  <textarea id="txt" rows="10" placeholder="Day 1&#10;10 [Shop](https://www.google.com/maps/…) · [Another shop](…) closes 7"></textarea>
+  <p id="imp-msg"></p>
+  <div class="acts"><button type="submit" value="replace">Replace my list</button><button type="submit" value="add">Add to this day</button><button type="button" id="imp-x">Cancel</button></div></form></dialog>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="solver.js"></script><script src="app.js"></script>
+</body></html>
