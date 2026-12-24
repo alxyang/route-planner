@@ -1,0 +1,127 @@
+// The whole server: sign-in, one saved plan, and Google Places lookups. No dependencies.
+import { createServer } from 'node:http';
+import { createHmac, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
+import { join, extname } from 'node:path';
+
+const env = process.env;
+const PASSWORD = env.APP_PASSWORD || '';
+const DATA = env.DATA_DIR || env.RAILWAY_VOLUME_MOUNT_PATH || './data';
+const PLACES = env.GOOGLE_PLACES_KEY || '', MAPS = env.GOOGLE_MAPS_BROWSER_KEY || '';
+const GOOGLE = !!(PLACES && MAPS); // Google's place data may only be shown on Google's map, so it takes both keys
+const CAP = Number(env.GOOGLE_MONTHLY_LOOKUPS ?? 900);
+const API = env.GOOGLE_PLACES_BASE || 'https://places.googleapis.com/v1';
+const SECURE = env.COOKIE_SECURE ? env.COOKIE_SECURE !== 'false' : !!env.RAILWAY_ENVIRONMENT_NAME;
+
+if (PASSWORD.length < 8) stop('Set APP_PASSWORD to at least 8 characters.');
+if (!Number.isInteger(CAP) || CAP < 0) stop('GOOGLE_MONTHLY_LOOKUPS must be a whole number.');
+if (env.RAILWAY_ENVIRONMENT_NAME && !env.RAILWAY_VOLUME_MOUNT_PATH) stop('Attach a volume to this service (mount path /data). Without one, every deploy would erase the plan.');
+function stop(why) { console.error('Not starting: ' + why); process.exit(1); }
+
+mkdirSync(DATA, { recursive: true });
+const file = n => join(DATA, n);
+const read = (n, or) => existsSync(file(n)) ? JSON.parse(readFileSync(file(n), 'utf8')) : or; // a damaged file stops the server rather than being replaced
+const write = (n, v) => { writeFileSync(file(n) + '.tmp', JSON.stringify(v), { mode: 0o600 }); renameSync(file(n) + '.tmp', file(n)); };
+let secret = env.SESSION_SECRET || read('secret.json', null);
+if (!secret) write('secret.json', secret = randomBytes(32).toString('hex'));
+let saved = read('plan.json', { rev: 0, plan: null }), used = read('google-usage.json', { month: '', n: 0 });
+
+// ---- sign-in: a signed, expiring cookie. Changing the password signs everyone out.
+const sign = v => createHmac('sha256', secret + '\0' + PASSWORD).update(v).digest('hex');
+const same = (a, b) => timingSafeEqual(createHash('sha256').update(a).digest(), createHash('sha256').update(b).digest());
+const signedIn = req => { const m = /(?:^|;\s*)rp=(\d+)\.([0-9a-f]{64})(?:;|$)/.exec(req.headers.cookie || ''); return !!m && +m[1] > Date.now() && same(sign(m[1]), m[2]); };
+const cookie = (v, age) => `rp=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${SECURE ? '; Secure' : ''}`;
+let misses = []; // recent wrong passwords: 10 per address and 200 in all, each 15 minutes
+const who = req => String(req.headers['x-real-ip'] || req.socket.remoteAddress);
+const locked = ip => { misses = misses.filter(m => m.t > Date.now() - 15 * 60e3); return misses.length >= 200 || misses.filter(m => m.ip === ip).length >= 10; };
+
+// ---- Google Places. Only place IDs are ever written to disk; hours and positions live in memory for a day.
+const cache = new Map(), DAY = 864e5;
+const month = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit' }).format(); // Google's billing month
+const left = () => Math.max(0, CAP - (used.month === month() ? used.n : 0));
+function spend() { if (!left()) throw fail(429, 'cap'); used = { month: month(), n: CAP - left() + 1 }; write('google-usage.json', used); }
+const fail = (status, code) => Object.assign(Error(code), { status, code });
+async function google(path, fields, body) {
+  let r; try { r = await fetch(API + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(10000), headers: { 'X-Goog-Api-Key': PLACES, 'X-Goog-FieldMask': fields, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); }
+  catch { throw fail(502, 'google_unreachable'); }
+  if (r.ok) return r.json();
+  console.error('Google Places answered', r.status, (await r.text()).slice(0, 300).replaceAll(PLACES, '[key]'));
+  throw fail(502, r.status === 404 ? 'gone' : r.status === 429 ? 'google_busy' : r.status === 400 || r.status === 403 ? 'google_refused' : 'google_unreachable');
+}
+const mins = p => p.hour * 60 + (p.minute || 0);
+// Opening times as one [open, close] span a day, in minutes; null means closed. A close after midnight stops at 23:59.
+function hours(d, now = Date.now()) {
+  const span = (list, p) => { const o = mins(p.open), c = !p.close || p.close.day !== p.open.day ? 1439 : mins(p.close); return list ? [Math.min(list[0], o), Math.max(list[1], c)] : [o, c]; };
+  const reg = d.regularOpeningHours?.periods, cur = d.currentOpeningHours?.periods; let week = null, dates = {};
+  if (reg?.length) { week = Array(7).fill(null);
+    if (reg.length === 1 && !reg[0].close) week.fill([0, 1439]); else for (const p of reg) week[p.open.day] = span(week[p.open.day], p); }
+  if (cur?.length && cur.every(p => p.open?.date)) { // the coming week, holidays included
+    const iso = x => `${x.year}-${String(x.month).padStart(2, '0')}-${String(x.day).padStart(2, '0')}`, local = now + (d.utcOffsetMinutes || 0) * 60e3;
+    for (let i = 0; i < 7; i++) dates[new Date(local + i * DAY).toISOString().slice(0, 10)] = null;
+    if (cur.length === 1 && !cur[0].close) for (const k in dates) dates[k] = [0, 1439];
+    else for (const p of cur) { const k = iso(p.open.date); if (k in dates) dates[k] = span(dates[k], p); }
+  }
+  return { week, dates };
+}
+const FIELDS = 'id,displayName,formattedAddress,location,regularOpeningHours.periods,currentOpeningHours.periods,utcOffsetMinutes,businessStatus,googleMapsUri';
+async function details(id) {
+  const c = cache.get(id); if (c && c.at > Date.now() - DAY) return c.v; cache.delete(id);
+  spend(); const d = await google('/places/' + encodeURIComponent(id), FIELDS);
+  const v = { id, name: d.displayName?.text || '', address: d.formattedAddress || '', lat: d.location?.latitude ?? null, lng: d.location?.longitude ?? null, status: d.businessStatus || '', url: d.googleMapsUri || '', ...hours(d) };
+  cache.set(id, { at: Date.now(), v }); return v;
+}
+setInterval(() => { for (const [k, c] of cache) if (c.at < Date.now() - DAY) cache.delete(k); }, 36e5).unref();
+
+// ---- requests
+const PUB = new URL('./public/', import.meta.url);
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const files = new Map(['index.html', 'app.js', 'solver.js', 'style.css'].map(f => ['/' + f, { body: readFileSync(new URL(f, PUB)), type: TYPES[extname(f)] }])); files.set('/', files.get('/index.html'));
+const G = 'https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.googleusercontent.com';
+const CSP = GOOGLE
+  ? `default-src 'self'; script-src 'self' 'unsafe-eval' blob: ${G}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: ${G}; connect-src 'self' data: blob: ${G} https://router.project-osrm.org https://nominatim.openstreetmap.org; frame-src https://*.google.com; worker-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`
+  : `default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://tile.openstreetmap.org https://cdnjs.cloudflare.com; connect-src 'self' https://router.project-osrm.org https://nominatim.openstreetmap.org; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`;
+const HEAD = { 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', ...(SECURE ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}) };
+async function json(req) {
+  let n = 0; const parts = []; for await (const c of req) { if ((n += c.length) > 2e6) throw fail(413, 'too_big'); parts.push(c); }
+  try { return JSON.parse(Buffer.concat(parts).toString()) ?? {}; } catch { throw fail(400, 'bad_json'); }
+}
+async function route(req, path, send) {
+  const is = (m, p) => req.method === m && path === p;
+  if (is('GET', '/api/health')) return send(200, { ok: true });
+  if (!path.startsWith('/api/')) { const f = files.get(path); if (!f || !['GET', 'HEAD'].includes(req.method)) return send(404, { error: 'not_found' }); return send(200, f.body, { 'Content-Type': f.type, 'Cache-Control': 'no-cache' }); }
+  if (req.method !== 'GET' && req.headers['x-planner'] !== '1') throw fail(403, 'csrf'); // other sites can't add this header
+  if (is('POST', '/api/login')) {
+    if (locked(who(req))) throw fail(429, 'locked');
+    if (!same(String((await json(req)).password ?? ''), PASSWORD)) { misses.push({ t: Date.now(), ip: who(req) }); throw fail(401, 'wrong_password'); }
+    const until = String(Date.now() + 90 * DAY); return send(200, { ok: true }, { 'Set-Cookie': cookie(until + '.' + sign(until), 90 * 86400) });
+  }
+  if (is('POST', '/api/logout')) return send(200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
+  if (!signedIn(req)) throw fail(401, 'signed_out');
+  if (is('GET', '/api/plan')) return send(200, { ...saved, google: GOOGLE, mapsKey: GOOGLE ? MAPS : null, left: left() });
+  if (is('PUT', '/api/plan')) {
+    const { base, plan } = await json(req);
+    if (plan?.v !== 1 || !Array.isArray(plan.stops) || plan.stops.length > 1000 || !Array.isArray(plan.days) || !plan.days.length) throw fail(400, 'bad_plan');
+    if (base !== saved.rev) return send(409, saved); // another device saved first: the page asks which to keep
+    const next = { rev: saved.rev + 1, plan }; write('plan.json', next); saved = next; return send(200, { rev: saved.rev });
+  }
+  if (path.startsWith('/api/places/') && !GOOGLE) throw fail(404, 'google_off');
+  if (is('POST', '/api/places/find')) {
+    const { q, near } = await json(req); if (typeof q !== 'string' || !q.trim() || q.length > 300) throw fail(400, 'bad_query');
+    const bias = Number.isFinite(near?.lat) && Number.isFinite(near?.lng) ? { locationBias: { circle: { center: { latitude: near.lat, longitude: near.lng }, radius: 30000 } } } : {};
+    if (!left()) throw fail(429, 'cap');
+    const r = await google('/places:searchText', 'places.id', { textQuery: q, pageSize: 1, ...bias }), id = r.places?.[0]?.id; // asking for IDs alone is free
+    return send(200, { place: id ? await details(id) : null, left: left() });
+  }
+  if (is('POST', '/api/places/details')) {
+    const { ids } = await json(req); if (!Array.isArray(ids) || ids.length > 100 || ids.some(x => typeof x !== 'string' || !/^[\w-]{5,300}$/.test(x))) throw fail(400, 'bad_ids');
+    const todo = [...new Set(ids)], places = []; let error = null;
+    await Promise.all(Array.from({ length: 5 }, async () => { for (let id; !(error && error !== 'gone') && (id = todo.shift());) try { places.push(await details(id)); } catch (e) { if (!e.code) throw e; if (e.code !== 'gone') error = e.code; } }));
+    return send(200, { places, error, left: left() });
+  }
+  throw fail(404, 'not_found');
+}
+createServer((req, res) => {
+  const send = (status, body, head = {}) => { const raw = Buffer.isBuffer(body); res.writeHead(status, { ...HEAD, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...head }); res.end(req.method === 'HEAD' ? '' : raw ? body : JSON.stringify(body)); };
+  route(req, req.url.split('?')[0], send).catch(e => { if (!e.status) console.error(e); if (!res.headersSent) send(e.status || 500, { error: e.code && e.status ? e.code : 'server_error' }); });
+}).listen(Number(env.PORT || 3000), () => console.log(`Route planner on port ${env.PORT || 3000}. Google hours: ${GOOGLE ? `on, up to ${CAP} lookups a month` : PLACES || MAPS ? 'off, both Google keys are needed' : 'off'}.`));
+process.on('SIGTERM', () => process.exit(0));

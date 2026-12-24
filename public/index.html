@@ -4,7 +4,6 @@
 <title>Shopping route planner</title>
 <meta name="description" content="Paste a list of shops and get the quickest order that reaches each one before it closes.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;800&display=swap">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="style.css"></head><body>
 <header>
   <div class="top"><h1>Shopping route planner</h1>
@@ -17,6 +16,7 @@
   <section id="side">
     <p id="msg" role="status" hidden></p>
     <div id="bar"></div>
+    <div id="goog"></div>
     <div id="lost"></div>
     <ol id="list"></ol>
     <div id="maps"></div>
@@ -26,14 +26,15 @@
       <label for="s-mode">Rides by<select id="s-mode"><option value="driving">Car</option><option value="two-wheeler">Motorbike</option></select></label>
       <label for="s-pickup">Wait for each ride<select id="s-pickup"><option value="0">None</option><option value="4">4 min</option><option value="8">8 min</option></select></label>
     </div><label class="check"><input type="checkbox" id="s-cross"> Let shops move between days when that saves time</label>
-    <p class="note">Ride times use OpenStreetMap roads scaled for traffic, not live traffic. Your plan stays in this browser; looking up an address sends it to OpenStreetMap, and road times are asked for by position. Opening hours are the same every day here, so check holidays.</p></details>
+    <p class="note" id="about"></p><div class="acts"><button id="btn-file">Save a copy</button><button id="btn-out">Sign out</button></div></details>
   </section>
 </main>
 <dialog id="dlg"><form id="imp"><h2>Paste a list</h2>
   <label for="txt">Day headings, Google Maps links or one “Name, address” per line. “closes 7”, “opens 11” and “optional” are understood.</label>
   <textarea id="txt" rows="10" placeholder="Day 1&#10;10 [Shop](https://www.google.com/maps/…) · [Another shop](…) closes 7"></textarea>
   <p id="imp-msg"></p>
-  <div class="acts"><button type="submit" value="replace">Replace my list</button><button type="submit" value="add">Add to this day</button><button type="button" id="imp-x">Cancel</button></div></form></dialog>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <div class="acts"><button type="submit" value="replace">Replace my list</button><button type="submit" value="add">Add to this day</button><button type="button" id="imp-x">Cancel</button></div>
+  <label for="imp-file">Or load a saved plan file<input type="file" id="imp-file" accept=".json,application/json"></label></form></dialog>
+<dialog id="login"><form id="lf"><h2>Shopping route planner</h2><label for="pw">Password<input type="password" id="pw" autocomplete="current-password" required></label><p id="lf-msg" role="alert"></p><button type="submit">Sign in</button></form></dialog>
 <script src="solver.js"></script><script src="app.js"></script>
 </body></html>

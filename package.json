@@ -1,0 +1,7 @@
+{
+  "name": "route-planner",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "start": "node server.mjs", "test": "node --test --test-reporter=spec test/solver.test.mjs test/server.test.mjs" }
+}
