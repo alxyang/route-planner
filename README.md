@@ -1,12 +1,46 @@
 # Route planner
 
-Paste a list of shops and get the quickest order to visit them, reaching each one before it closes. A static page: no build step, no server, no keys.
+Paste a list of shops and get the quickest order to visit them, reaching each one before it closes. One small Node server with no dependencies, for one person, behind a password. The plan is saved on the server, so every device shows the same one.
 
-**https://alxyang.github.io/route-planner/**
+## Deploy on Railway
 
-- `index.html`, `style.css`, `app.js`: the page. Your plan is kept in your browser (localStorage).
-- `solver.js`: travel times, the schedule, the route search (simulated annealing) and the list parser.
-- `seed.json`: the starter list and its road times. Hours marked "assumed" are guesses.
+1. **New service → GitHub repo → `route-planner`.** It builds from the `Dockerfile`.
+2. **Attach a volume** to the service, mount path `/data`. The app refuses to start on Railway without one, since each deploy would erase the plan.
+3. **Variables:** set `APP_PASSWORD` (8 characters or more).
+4. **Settings → Networking → Generate Domain**, then open it and sign in.
+
+### Opening hours from Google (optional)
+
+In [Google Cloud](https://console.cloud.google.com/google/maps-apis), create a project with billing on, enable **Places API (New)** and **Maps JavaScript API**, and make two keys:
+
+| Variable | Key restrictions |
+|---|---|
+| `GOOGLE_PLACES_KEY` | API: Places API (New). Stays on the server. |
+| `GOOGLE_MAPS_BROWSER_KEY` | API: Maps JavaScript API. Websites: your app's address, such as `https://route-planner-production.up.railway.app/*`. The browser can see this one, so the website restriction matters. |
+
+Both are needed: Google only allows its place data on its own map. Without them the app uses OpenStreetMap and the hours you type.
+
+**Cost.** Finding a shop's ID is free. Fetching its hours is a "Place Details Enterprise" call: 1,000 free a month, then $20 per 1,000 (December 2026). The app stops at `GOOGLE_MONTHLY_LOOKUPS` (default 900) and shows your own hours until the next month. Set a quota in Google Cloud too if anything else uses the project.
+
+**What is stored.** Google's terms allow keeping place IDs but not hours, so only IDs are saved. Hours and positions are fetched for the day you open and held in memory for up to 24 hours; a restart or a sleeping service means fetching them again.
+
+### Other variables
+
+`DATA_DIR` (default: the Railway volume, else `./data`), `SESSION_SECRET` (default: made once and kept in the data folder), `COOKIE_SECURE`, `PORT`.
+
+## Run and test
+
+```
+APP_PASSWORD=something-long npm start       # http://localhost:3000
+npm test                                    # route maths, parser, server
+node test/ui.test.mjs phone 390 844 dark    # browser checks, needs Playwright
+```
+
+## Layout
+
+- `server.mjs`: sign-in, the saved plan (each save names the version it replaces; a stale one is refused and the page asks which to keep), Google lookups.
+- `public/solver.js`: travel times, the schedule, the route search and the list parser.
+- `public/app.js`: the page. A shop's `own` values are yours and are saved; Google's are laid over them and never saved.
 
 ## Lists it reads
 
@@ -16,18 +50,6 @@ Paste a list of shops and get the quickest order to visit them, reaching each on
 Third Shop, 12 High St opens 11 optional
 ```
 
-## Run and test
-
-```
-python3 -m http.server             # then open http://localhost:8000
-node test/solver.test.js
-node test/ui.test.js phone 390 844 dark   # needs Playwright; LIVE=1 also tries the map services
-```
-
-## Publishing
-
-Settings → Pages → Deploy from a branch → `main`, `/ (root)`. Every push to `main` then updates the site.
-
 ## Outside services
 
-Map tiles and address lookup come from [OpenStreetMap](https://www.openstreetmap.org/copyright), road times from the [OSRM](https://project-osrm.org/) demo server. Both are free, shared services for light use. Address lookups are kept to one a second. Travel times are estimates, not live traffic.
+Without Google, map tiles and address lookup come from [OpenStreetMap](https://www.openstreetmap.org/copyright). Road times come from the [OSRM](https://project-osrm.org/) demo server, which is asked only about positions you entered or found on OpenStreetMap. Other legs use straight-line distance. Travel times are estimates, not live traffic.

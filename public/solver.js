@@ -13,11 +13,13 @@
     for (const t of roads || []) { const i = t.at.get(spot(a)), j = t.at.get(spot(b)); if (i != null && j != null && t.dur[i][j] != null) return t.dur[i][j]; }
     return null;
   }
+  // Road times are only asked for by the shop's own pin, never by Google's position, so look them up by it when the two agree.
+  const road = p => p.own && p.own.lat != null && metres(p, p.own) < 300 ? p.own : p;
   // One leg. Without a road time for the pair it uses straight-line distance x 1.35.
   function leg(a, b, set, roads) {
     const line = metres(a, b);
     const walk = line * 1.3 / 75;
-    const secs = roadSecs(a, b, roads) ?? line * 1.35 / 8.3;
+    const secs = roadSecs(road(a), road(b), roads) ?? line * 1.35 / 8.3;
     const ride = line < 25 ? 99 : secs / 60 * set.traffic + set.pickup;
     return walk <= set.maxWalk || walk <= ride ? { mode: 'walk', min: walk } : { mode: 'ride', min: ride };
   }

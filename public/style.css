@@ -53,3 +53,7 @@ details{margin-top:24px;border-top:1px solid var(--line)}summary{min-height:44px
 dialog{width:min(640px,calc(100vw - 24px));border:0;border-radius:14px;background:var(--bg);color:var(--ink);padding:20px}dialog::backdrop{background:rgb(5 15 30/.6)}
 textarea{resize:vertical}
 @media(max-width:760px){main{display:block}#map{position:relative;height:42vh;min-height:270px}#side{padding:16px 16px 40px}dl{gap:8px 22px}.edit{margin-left:0}}
+#login::backdrop{background:var(--sign)}#login form,#imp{display:grid;gap:12px}#login p,#imp p{margin:0}#login p{color:var(--hot)}
+#goog{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font-size:14px;color:var(--soft);margin-bottom:10px}#goog:empty{display:none}
+.empty{padding:28px 0;max-width:42ch}
+@media(max-width:760px){#bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
