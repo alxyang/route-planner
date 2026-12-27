@@ -160,7 +160,7 @@ function areaName(rows) { const n = {}; rows.forEach(r => { if (r.stop.area) n[r
 const RIDE = { transit: 'Metro or bus, about', driving: 'Ride', 'two-wheeler': 'Ride' };
 function closedToday() {
   if (!S.days[day].date) return ''; const l = S.stops.filter(s => !s.done && !s.out && placed(s) && hoursOn(s, day).dayOff); if (!l.length) return '';
-  return `<li class="group"><h2>Closed on ${esc(dayName(day))}</h2><ol>${l.map(s => s.day === day ? row({ stop: s }, null) : `<li><button class="moved" data-jump="${esc(s.id)}"><span class="nm">${esc(s.name)}</span><span class="sub">Planned for ${esc(dayName(s.day))}</span></button></li>`).join('')}</ol></li>`;
+  return `<li class="group"><h2>Closed on ${esc(dayName(day))}</h2><ol>${l.map(s => s.day === day ? row({ stop: s }, null) : `<li><button class="moved" data-jump="${esc(s.id)}"><span class="nm">${esc(s.name)}</span><span class="sub${s.dayOff ? ' warn' : ''}">${s.dayOff ? 'Closed on every day you’re free' : 'Planned for ' + esc(dayName(s.day))}</span></button></li>`).join('')}</ol></li>`;
 }
 function drawList(p) {
   const at = typing($('list')); if (at) return at.addEventListener('blur', later, { once: true });
