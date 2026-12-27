@@ -28,9 +28,16 @@ test('sharing shops over days: never on a day a shop is shut, spread over the fr
   const mixed = r.orders.slice(0, 2).map(o => Math.min(o.filter(s => s.id % 2).length, o.filter(s => !(s.id % 2)).length)); A.ok(mixed.every(n => n <= 1), 'each day keeps to one side of town');
 });
 
-test('a starred shop comes early, but never at the price of missing another', () => {
+test('a shop told to go early does, but never at the price of missing another', () => {
   const S = globalThis.Route, set = { mode: 'transit', maxWalk: 18 }, line = Array.from({ length: 8 }, (_, i) => ({ id: i, lat: 25 + i * .001, lng: 121.5, open: 600, close: 1260, dwell: 15 })), day = (stops, first = 0) => S.solve([{ start: 600, end: 1260, stops, first }], set, []).orders[0].map(s => s.id);
-  A.equal(day(line).at(-1), 7); A.equal(day(line.map(s => ({ ...s, star: s.id === 7 })), null)[0], 7); const mid = day(line.map(s => ({ ...s, star: s.id === 5 }))); A.ok(mid.indexOf(5) <= 2, 'after a fixed first shop'); 
-  const tight = line.map(s => ({ ...s, star: s.id === 7, close: s.id === 0 ? 616 : 1260 })); A.equal(day(tight, null)[0], 0, 'one that shuts at once still goes first');
-  const two = S.solve([0, 1].map(k => ({ start: 600, end: 1260, stops: k ? line.map(s => ({ ...s, star: s.id < 2 })) : [] })), set, [], { cross: true, balance: true }).orders; A.ok(two[0].some(s => s.star) && !two[1].some(s => s.star), 'stars take the first day');
+  A.equal(day(line).at(-1), 7); A.equal(day(line.map(s => ({ ...s, rush: s.id === 7 })), null)[0], 7); const mid = day(line.map(s => ({ ...s, rush: s.id === 5 }))); A.ok(mid.indexOf(5) <= 2, 'after a fixed first shop'); 
+  const tight = line.map(s => ({ ...s, rush: s.id === 7, close: s.id === 0 ? 616 : 1260 })); A.equal(day(tight, null)[0], 0, 'one that shuts at once still goes first');
+  const two = S.solve([0, 1].map(k => ({ start: 600, end: 1260, stops: k ? line.map(s => ({ ...s, rush: s.id < 2 })) : [] })), set, [], { cross: true, balance: true }).orders; A.ok(two[0].some(s => s.id < 2) && !two[1].some(s => s.id < 2), 'stars take the first day');
+});
+
+test('a plain star goes first where that is free, and does not cross town for it', () => {
+  const S = globalThis.Route, set = { mode: 'driving', maxWalk: 12, traffic: 1.8, pickup: 4 }, at = (id, lat, x) => ({ id, lat, lng: 121.5, open: 600, close: 1260, dwell: 15, ...x }), run = (stops, first = null) => { const o = S.solve([{ start: 600, end: 1260, stops, first }], set, []).orders[0]; return { o: o.map(s => s.id), travel: S.schedule(o, 600, set, []).travel }; };
+  const town = x => run([...Array(12)].map((_, i) => at('a' + i, 25 + i * .001)).concat([...Array(4)].map((_, i) => at('b' + i, 25.06 + i * .001, i === 1 ? x : {}))), 'a0');
+  const none = town({}), light = town({ star: true }), hard = town({ rush: true }); A.ok(light.travel - none.travel < 5, 'nearly free'); A.ok(light.o.indexOf('b1') >= 12, 'it waits for its neighbourhood'); A.ok(hard.o.indexOf('b1') <= 2, 'going early anyway crosses town'); A.ok(hard.travel - none.travel > 10);
+  A.equal(run([0, 1, 2, 3].map(i => at(i, 25 + i * .001, { star: i === 3 }))).o[0], 3, 'same street: the star goes first');
 });

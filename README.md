@@ -51,7 +51,7 @@ Google has no official way to read a shared list, so this uses the address Googl
 
 **Dates** holds your first day, the number of days and your free hours for each, with days off. Planning shares the shops out over those days by neighbourhood, keeps them off days they're closed (a shop that turns out to be closed on its day moves to one it's open, the soonest if starred), and says when they don't all fit. **Re-plan** does it again after you've starred, struck out or added shops; ones you've ticked stay put.
 
-**Star** a shop to have it planned earlier in the day, and on an earlier day, where hours and distance allow. **Not going** (inside a shop) strikes it out; it stays at the bottom of the day, to put back.
+**Star** a shop to have it planned earlier where that's nearly free. The bar then says what going early regardless would cost, such as "adds 24 min, the time of about 1 shop", with **Go early anyway**. When a day runs over, or you fall behind on the day itself, the app names the fewest unstarred shops to skip; each moves to a later day if it fits there, or waits at the bottom of the day to put back. **Not going** (inside a shop) strikes it out; it stays at the bottom of the day, to put back.
 
 ## Pasted lists it reads
 

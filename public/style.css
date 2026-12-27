@@ -83,3 +83,5 @@ dialog h2{margin:0 0 14px}.stack{display:grid;grid-template-columns:repeat(2,min
 }
 @media(prefers-reduced-motion:no-preference){dialog[open]{animation:up .18s ease-out}@keyframes up{from{transform:translateY(16px)}}}
 #pl .end,#ch .end{position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom,0px));background:var(--bg);padding:12px 0 calc(18px + env(safe-area-inset-bottom,0px));margin:8px 0 calc(-18px - env(safe-area-inset-bottom,0px));z-index:1}@media(min-width:761px){#pl .end,#ch .end{bottom:-24px;padding-bottom:24px;margin-bottom:-24px}}
+#slow{border:1px solid var(--ink);border-radius:10px;padding:12px 14px;margin:8px 0;font-size:15px}#slow b{display:block}#slow .acts{margin-top:10px}
+#next .n.star{background:none;color:var(--ink);border:0}#next .n.star svg{fill:currentColor;stroke:currentColor}#next .who[role=status]{display:flex}#next .who[role=status] .sub{white-space:normal}
