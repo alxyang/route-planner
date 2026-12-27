@@ -40,7 +40,8 @@ node test/ui.test.mjs phone 390 844 dark    # browser checks, needs Playwright
 
 - `server.mjs`: sign-in, shared lists, the saved trips, one file each (the first is `plan.json`, the rest `trip-<id>.json`; a deleted one is renamed, not erased; each save names the version it replaces; a stale one is refused and the page asks which to keep), Google lookups.
 - `public/solver.js`: travel times, the schedule, the route search and the list parser.
-- `public/style.css`: black, white and one yellow, used only for the next shop. On a phone the list slides over a fixed map and the next shop stays at the bottom; a computer gets the same list beside the map.
+- `public/style.css`: the layout, and the Minimal theme: black, white and one yellow, used only for the next shop. On a phone the list slides over a fixed map and the next shop stays at the bottom; a computer gets the same list beside the map.
+- `public/look.js` and `public/themes.css`: the themes (Minimal, Metro, Label, Signs, Zine), picked in the menu and kept on each device. A theme only restyles: same layout and controls, light and dark (Signs is always dark). `look.js` holds what CSS can't reach: map colours, fonts, local names for area signs, the icon. Each theme has its own `icon-<theme>.png` and `manifest-<theme>.webmanifest`; the home screen app opens in the theme it was added with. `signs.woff2` is Noto Sans TC Black (SIL Open Font License) cut down to the characters in those local names: when you add one, fetch it again from Google Fonts with `text=`.
 - `public/app.js`: the page. `/#<trip id>` opens a trip. A shop's `own` values are yours and are saved; Google's are laid over them and never saved.
 
 ## Following a Google Maps list

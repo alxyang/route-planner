@@ -1,0 +1,1 @@
+{"name":"Route planner","short_name":"Routes","start_url":"./?look=label","display":"standalone","background_color":"#C6CBCD","theme_color":"#C6CBCD","icons":[{"src":"icon-label.png","sizes":"512x512","type":"image/png"}],"id":"./"}
