@@ -41,6 +41,7 @@ node test/ui.test.mjs phone 390 844 dark    # browser checks, needs Playwright
 ## Layout
 
 - `server.mjs`: sign-in, shared lists, the saved trips, one file each (the first is `plan.json`, the rest `trip-<id>.json`; a deleted one is renamed, not erased; each save names the version it replaces; a stale one is refused and the page asks which to keep), Google lookups.
+- `public/drag.js`: dragging a shop up or down the list.
 - `links.mjs`: finds a shop's Instagram on its own website. `public/links.js` draws the line of links under a shop.
 - `share.mjs`: share links, the only thing that answers without the password. `public/share.js` is the Share dialog, `public/shared.html` and `shared.js` the page a visitor gets, `map.js` the map both pages use, `share.css` the look of both.
 - `public/solver.js`: travel times, the schedule, the route search and the list parser.
@@ -55,6 +56,8 @@ Paste the link of a shared list into an empty trip (or into **Menu → Google Ma
 Google has no official way to read a shared list, so this uses the address Google's own share page loads, which could change without warning. If it does, the app says it can't read the list and leaves the routes alone. A list has to be shared by link.
 
 **Dates** holds your first day, the number of days and your free hours for each, with days off. Planning shares the shops out over those days by neighbourhood, keeps them off days they're closed (a shop that turns out to be closed on its day moves to one it's open, the soonest if starred), and says when they don't all fit. Only this shares everything out again; any other change moves just the shop you touched. **Re-plan all days** does it again after you've starred, struck out or added shops; ones you've ticked stay put.
+
+**Your own order.** Hold a shop and drag it up or down its day (with a mouse, just drag), or tap **Reorder** for grips that move at once. The bar says what the change costs, with **Undo**. That day then keeps your order, while the other days are still planned for you; **Find the best order again** hands it back. Shops you've ticked stay first.
 
 A route only leaves a neighbourhood and comes back later when that saves about 45 minutes or a shop would otherwise close. Shops a short walk apart, or close together with the same area name, count as one neighbourhood.
 
