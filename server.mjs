@@ -1,7 +1,7 @@
-// The whole server: sign-in, one saved plan, and Google Places lookups. No dependencies.
+// The whole server: sign-in, the saved trips, and Google Places lookups. No dependencies.
 import { createServer } from 'node:http';
 import { createHmac, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
-import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { join, extname } from 'node:path';
 
 const env = process.env;
@@ -24,7 +24,14 @@ const read = (n, or) => existsSync(file(n)) ? JSON.parse(readFileSync(file(n), '
 const write = (n, v) => { writeFileSync(file(n) + '.tmp', JSON.stringify(v), { mode: 0o600 }); renameSync(file(n) + '.tmp', file(n)); };
 let secret = env.SESSION_SECRET || read('secret.json', null);
 if (!secret) write('secret.json', secret = randomBytes(32).toString('hex'));
-let saved = read('plan.json', { rev: 0, plan: null }), used = read('google-usage.json', { month: '', n: 0 });
+let used = read('google-usage.json', { month: '', n: 0 });
+
+// ---- trips: one file each. The first keeps the name it had before there could be more than one.
+const FIRST = 'first', fileOf = id => id === FIRST ? 'plan.json' : `trip-${id}.json`, trips = new Map();
+for (const f of readdirSync(DATA)) { const id = f === 'plan.json' ? FIRST : /^trip-([a-z0-9-]{1,40})\.json$/.exec(f)?.[1]; if (id) trips.set(id, read(f)); }
+const latest = () => [...trips].sort((a, b) => (b[1].at || 0) - (a[1].at || 0))[0]?.[0] || FIRST;
+const list = () => [...trips].map(([id, t]) => ({ id, name: String(t.plan?.name || 'My trip'), shops: t.plan?.stops?.length || 0, at: t.at || 0 }));
+const tripId = v => { if (!/^[a-z0-9-]{1,40}$/.test(v)) throw fail(400, 'bad_trip'); return v; };
 
 // ---- sign-in: a signed, expiring cookie. Changing the password signs everyone out.
 const sign = v => createHmac('sha256', secret + '\0' + PASSWORD).update(v).digest('hex');
@@ -74,8 +81,8 @@ setInterval(() => { for (const [k, c] of cache) if (c.at < Date.now() - DAY) cac
 
 // ---- requests
 const PUB = new URL('./public/', import.meta.url);
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
-const files = new Map(['index.html', 'app.js', 'solver.js', 'style.css'].map(f => ['/' + f, { body: readFileSync(new URL(f, PUB)), type: TYPES[extname(f)] }])); files.set('/', files.get('/index.html'));
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const files = new Map(['index.html', 'app.js', 'solver.js', 'style.css', 'icon.png', 'manifest.webmanifest'].map(f => ['/' + f, { body: readFileSync(new URL(f, PUB)), type: TYPES[extname(f)] }])); files.set('/', files.get('/index.html'));
 const G = 'https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.googleusercontent.com';
 const CSP = GOOGLE
   ? `default-src 'self'; script-src 'self' 'unsafe-eval' blob: ${G}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: ${G}; connect-src 'self' data: blob: ${G} https://router.project-osrm.org https://nominatim.openstreetmap.org; frame-src https://*.google.com; worker-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`
@@ -85,7 +92,7 @@ async function json(req) {
   let n = 0; const parts = []; for await (const c of req) { if ((n += c.length) > 2e6) throw fail(413, 'too_big'); parts.push(c); }
   try { return JSON.parse(Buffer.concat(parts).toString()) ?? {}; } catch { throw fail(400, 'bad_json'); }
 }
-async function route(req, path, send) {
+async function route(req, path, query, send) {
   const is = (m, p) => req.method === m && path === p;
   if (is('GET', '/api/health')) return send(200, { ok: true });
   if (!path.startsWith('/api/')) { const f = files.get(path); if (!f || !['GET', 'HEAD'].includes(req.method)) return send(404, { error: 'not_found' }); return send(200, f.body, { 'Content-Type': f.type, 'Cache-Control': 'no-cache' }); }
@@ -97,12 +104,20 @@ async function route(req, path, send) {
   }
   if (is('POST', '/api/logout')) return send(200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
   if (!signedIn(req)) throw fail(401, 'signed_out');
-  if (is('GET', '/api/plan')) return send(200, { ...saved, google: GOOGLE, mapsKey: GOOGLE ? MAPS : null, left: left() });
+  if (is('GET', '/api/plan')) { // a trip that isn't there (deleted on another device, say) gives the latest one instead; `trip` says which
+    const ask = query.get('trip') ?? FIRST, trip = trips.has(ask) ? ask : latest(), t = trips.get(trip);
+    return send(200, { rev: t?.rev || 0, plan: t?.plan || null, trip, trips: list(), google: GOOGLE, mapsKey: GOOGLE ? MAPS : null, left: left() });
+  }
   if (is('PUT', '/api/plan')) {
-    const { base, plan } = await json(req);
+    const id = tripId(query.get('trip') ?? FIRST), { base, plan } = await json(req), saved = trips.get(id) || { rev: 0, plan: null };
     if (plan?.v !== 1 || !Array.isArray(plan.stops) || plan.stops.length > 1000 || !Array.isArray(plan.days) || !plan.days.length) throw fail(400, 'bad_plan');
     if (base !== saved.rev) return send(409, saved); // another device saved first: the page asks which to keep
-    const next = { rev: saved.rev + 1, plan }; write('plan.json', next); saved = next; return send(200, { rev: saved.rev });
+    if (!trips.has(id) && trips.size >= 100) throw fail(400, 'too_many_trips');
+    const next = { rev: saved.rev + 1, at: Date.now(), plan }; write(fileOf(id), next); trips.set(id, next); return send(200, { rev: next.rev });
+  }
+  if (is('DELETE', '/api/plan')) { // out of the list, but the file stays on the volume in case it was a mistake
+    const id = tripId(query.get('trip') ?? ''); if (!trips.has(id)) throw fail(404, 'not_found');
+    renameSync(file(fileOf(id)), file(`deleted-${Date.now()}-${id}.json`)); trips.delete(id); return send(200, { ok: true });
   }
   if (path.startsWith('/api/places/') && !GOOGLE) throw fail(404, 'google_off');
   if (is('POST', '/api/places/find')) {
@@ -122,6 +137,6 @@ async function route(req, path, send) {
 }
 createServer((req, res) => {
   const send = (status, body, head = {}) => { const raw = Buffer.isBuffer(body); res.writeHead(status, { ...HEAD, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...head }); res.end(req.method === 'HEAD' ? '' : raw ? body : JSON.stringify(body)); };
-  route(req, req.url.split('?')[0], send).catch(e => { if (!e.status) console.error(e); if (!res.headersSent) send(e.status || 500, { error: e.code && e.status ? e.code : 'server_error' }); });
+  route(req, req.url.split('?')[0], new URLSearchParams(req.url.split('?')[1]), send).catch(e => { if (!e.status) console.error(e); if (!res.headersSent) send(e.status || 500, { error: e.code && e.status ? e.code : 'server_error' }); });
 }).listen(Number(env.PORT || 3000), () => console.log(`Route planner on port ${env.PORT || 3000}. Google hours: ${GOOGLE ? `on, up to ${CAP} lookups a month` : PLACES || MAPS ? 'off, both Google keys are needed' : 'off'}.`));
 process.on('SIGTERM', () => process.exit(0));

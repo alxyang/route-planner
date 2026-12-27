@@ -19,6 +19,10 @@
   function leg(a, b, set, roads) {
     const line = metres(a, b);
     const walk = line * 1.3 / 75;
+    if (set.mode === 'transit') { // no timetable: 12 min to reach a station, wait and come out, then about 27 km/h
+      const ride = line < 25 ? 99 : 12 + line * 1.3 / 450;
+      return walk <= set.maxWalk || walk <= ride ? { mode: 'walk', min: walk } : { mode: 'ride', min: ride };
+    }
     const secs = roadSecs(road(a), road(b), roads) ?? line * 1.35 / 8.3;
     const ride = line < 25 ? 99 : secs / 60 * set.traffic + set.pickup;
     return walk <= set.maxWalk || walk <= ride ? { mode: 'walk', min: walk } : { mode: 'ride', min: ride };

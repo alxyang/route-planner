@@ -1,6 +1,6 @@
 # Route planner
 
-Paste a list of shops and get the quickest order to visit them, reaching each one before it closes. One small Node server with no dependencies, for one person, behind a password. The plan is saved on the server, so every device shows the same one.
+Paste a list of shops and get the quickest order to visit them, reaching each one before it closes. One small Node server with no dependencies, for one person, behind a password. Trips are saved on the server, so every device shows the same ones. On an iPhone, open it in Safari and use **Share → Add to Home Screen**.
 
 ## Deploy on Railway
 
@@ -38,9 +38,10 @@ node test/ui.test.mjs phone 390 844 dark    # browser checks, needs Playwright
 
 ## Layout
 
-- `server.mjs`: sign-in, the saved plan (each save names the version it replaces; a stale one is refused and the page asks which to keep), Google lookups.
+- `server.mjs`: sign-in, the saved trips, one file each (the first is `plan.json`, the rest `trip-<id>.json`; a deleted one is renamed, not erased; each save names the version it replaces; a stale one is refused and the page asks which to keep), Google lookups.
 - `public/solver.js`: travel times, the schedule, the route search and the list parser.
-- `public/app.js`: the page. A shop's `own` values are yours and are saved; Google's are laid over them and never saved.
+- `public/style.css`: black, white and one yellow, used only for the next shop. On a phone the list slides over a fixed map and the next shop stays at the bottom; a computer gets the same list beside the map.
+- `public/app.js`: the page. `/#<trip id>` opens a trip. A shop's `own` values are yours and are saved; Google's are laid over them and never saved.
 
 ## Lists it reads
 
@@ -52,4 +53,4 @@ Third Shop, 12 High St opens 11 optional
 
 ## Outside services
 
-Without Google, map tiles and address lookup come from [OpenStreetMap](https://www.openstreetmap.org/copyright). Road times come from the [OSRM](https://project-osrm.org/) demo server, which is asked only about positions you entered or found on OpenStreetMap. Other legs use straight-line distance. Travel times are estimates, not live traffic.
+Without Google, map tiles and address lookup come from [OpenStreetMap](https://www.openstreetmap.org/copyright). Road times come from the [OSRM](https://project-osrm.org/) demo server, which is asked only about positions you entered or found on OpenStreetMap. Other legs use straight-line distance. Metro and bus hops are a rule of thumb: 12 minutes, plus distance at about 27 km/h. Travel times are estimates, not live traffic or timetables.

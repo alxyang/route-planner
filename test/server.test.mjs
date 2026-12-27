@@ -19,6 +19,14 @@ test('saves, refuses stale saves and bad plans, survives a restart', async () =>
   await s.stop(); const s2 = await start({}, s.data), kept = await fetch(s2.url + '/api/plan', { headers: { cookie: c.set.split(';')[0] } }); A.equal((await kept.json()).plan.stops[0].id, 'a'); await s2.stop();
   const s3 = await start({ APP_PASSWORD: 'another password' }, s.data); A.equal((await fetch(s3.url + '/api/plan', { headers: { cookie: c.set.split(';')[0] } })).status, 401, 'a new password signs everyone out'); await s3.stop();
 });
+test('several trips: kept apart, found again after a restart, deleted without losing the file', async () => {
+  const s = await start(), c = client(s.url); await c.login(); await c('/api/plan', 'PUT', { base: 0, plan: plan('a') });
+  A.equal((await c('/api/plan?trip=taipei', 'PUT', { base: 0, plan: { ...plan('t'), name: 'Taipei' } })).body.rev, 1); A.equal((await c('/api/plan?trip=taipei', 'PUT', { base: 0, plan: plan('x') })).status, 409, 'an id in use is never overwritten');
+  for (const bad of ['../x', 'A', '', 'a/b', '%2e%2e']) A.equal((await c('/api/plan?trip=' + bad, 'PUT', { base: 0, plan: plan('x') })).status, 400, bad);
+  A.equal((await c('/api/plan')).body.plan.stops[0].id, 'a', 'no trip named means the first'); const gone = (await c('/api/plan?trip=nope')).body; A.equal(gone.trip, 'taipei', 'the latest stands in'); A.deepEqual(gone.trips.map(t => [t.id, t.name, t.shops]), [['first', 'My trip', 1], ['taipei', 'Taipei', 1]]);
+  await s.stop(); const s2 = await start({}, s.data), d = client(s2.url); await d.login(); A.equal((await d('/api/plan?trip=taipei')).body.plan.stops[0].id, 't');
+  A.equal((await d('/api/plan?trip=taipei', 'DELETE', undefined, {})).status, 403); A.equal((await d('/api/plan?trip=taipei', 'DELETE')).status, 200); A.equal((await d('/api/plan?trip=taipei')).body.trip, 'first'); A.ok(readdirSync(s.data).some(f => /^deleted-\d+-taipei\.json$/.test(f))); await s2.stop();
+});
 test('refuses to start when it would lose data or have no lock', async () => {
   for (const [env, re] of [[{ APP_PASSWORD: '' }, /APP_PASSWORD/], [{ RAILWAY_ENVIRONMENT_NAME: 'production' }, /volume/]]) { const s = await start(env); A.equal(s.kid.exitCode, 1); A.match(s.log(), re); }
   const d = dir(); writeFileSync(join(d, 'plan.json'), '{broken'); const s = await start({}, d); A.notEqual(s.kid.exitCode, null); A.equal(readFileSync(join(d, 'plan.json'), 'utf8'), '{broken');
