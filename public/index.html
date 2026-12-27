@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#111111" media="(prefers-color-scheme:dark)">
 <meta name="apple-mobile-web-app-title" content="Routes"><meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="share.css"></head><body>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="themes.css"><link rel="stylesheet" href="share.css"><script src="look.js"></script></head><body>
 <div id="map" aria-label="Map of the route"></div>
 <div id="panel">
   <header><button id="btn-trip" aria-haspopup="dialog">Route planner</button><button id="btn-share" aria-haspopup="dialog">Share</button><button id="btn-menu" aria-haspopup="dialog">Menu</button></header>
@@ -29,6 +29,7 @@
 </div>
 <dialog id="dayd" aria-labelledby="day-h"><h2 id="day-h">Day</h2><div id="bar" class="grid"></div><p class="sub warn" id="d-msg" role="alert"></p><div class="acts end"><button class="main" data-close>Done</button></div></dialog>
 <dialog id="menu" aria-label="Menu"><div class="stack"><button id="btn-import">Paste a list</button><button id="btn-undo" disabled>Undo last change</button><button id="btn-file">Save a copy</button></div>
+  <h2 id="look-h">Theme</h2><div id="looks" role="radiogroup" aria-labelledby="look-h"></div><p class="note" id="look-note"><img id="look-icon" alt="" width="44" height="44"><span>Each theme has its own home screen icon. To change the one on your phone, remove the app from your home screen and add it again.</span></p>
   <h2>Google Maps list</h2><div id="listbox"></div>
   <h2>Getting around</h2><div class="grid" id="settings">
     <label for="s-mode">Longer hops by<select id="s-mode"><option value="transit">Metro or bus</option><option value="driving">Car</option><option value="two-wheeler">Motorbike</option></select></label>
@@ -56,5 +57,5 @@
   <label for="imp-file">Or load a saved plan file<input type="file" id="imp-file" accept=".json,application/json"></label></form></dialog>
 <dialog id="login"><form id="lf"><h2>Route planner</h2><label for="pw">Password<input type="password" id="pw" autocomplete="current-password" required></label><p id="lf-msg" role="alert"></p><button type="submit" class="main">Sign in</button></form></dialog>
 <dialog id="share" aria-labelledby="sh-h"></dialog>
-<script src="solver.js"></script><script src="share.js"></script><script src="app.js"></script>
+<script src="solver.js"></script><script src="map.js"></script><script src="share.js"></script><script src="app.js"></script>
 </body></html>

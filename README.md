@@ -39,9 +39,10 @@ node test/ui.test.mjs phone 390 844 dark    # browser checks, needs Playwright
 ## Layout
 
 - `server.mjs`: sign-in, shared lists, the saved trips, one file each (the first is `plan.json`, the rest `trip-<id>.json`; a deleted one is renamed, not erased; each save names the version it replaces; a stale one is refused and the page asks which to keep), Google lookups.
-- `share.mjs`: share links, the only thing that answers without the password. `public/share.js` is the Share dialog, `public/shared.html` and `shared.js` the page a visitor gets, `share.css` the look of both.
+- `share.mjs`: share links, the only thing that answers without the password. `public/share.js` is the Share dialog, `public/shared.html` and `shared.js` the page a visitor gets, `map.js` the map both pages use, `share.css` the look of both.
 - `public/solver.js`: travel times, the schedule, the route search and the list parser.
-- `public/style.css`: black, white and one yellow, used only for the next shop. On a phone the list slides over a fixed map and the next shop stays at the bottom; a computer gets the same list beside the map.
+- `public/style.css`: the layout, and the Minimal theme: black, white and one yellow, used only for the next shop. On a phone the list slides over a fixed map and the next shop stays at the bottom; a computer gets the same list beside the map.
+- `public/look.js` and `public/themes.css`: the themes (Minimal, Metro, Label, Signs, Zine), picked in the menu and kept on each device. A theme only restyles: same layout and controls, light and dark (Signs is always dark). `look.js` holds what CSS can't reach: map colours, fonts, local names for area signs, the icon. Each theme has its own `icon-<theme>.png` and `manifest-<theme>.webmanifest`; the home screen app opens in the theme it was added with. `signs.woff2` is Noto Sans TC Black (SIL Open Font License) cut down to the characters in those local names: when you add one, fetch it again from Google Fonts with `text=`.
 - `public/app.js`: the page. `/#<trip id>` opens a trip. A shop's `own` values are yours and are saved; Google's are laid over them and never saved.
 
 ## Following a Google Maps list
@@ -56,7 +57,7 @@ Google has no official way to read a shared list, so this uses the address Googl
 
 ## Sharing
 
-**Share**, next to Menu, makes a private link to the day on screen or the whole trip. It opens without the password and shows the shops, times, map and Google Maps directions, and which shops are ticked. It can't change anything, and it follows your changes: an open page asks again every minute. **Turn off** ends a link for good; sharing again makes a new one. **Copy as text** gives the same day or trip as plain words for a chat. Your notes stay out of both unless you switch on **Show my notes**, which is kept for each link.
+**Share**, next to Menu, makes a private link to the day on screen or the whole trip. It opens without the password and shows the shops, times, map and Google Maps directions, and which shops are ticked. It can't change anything, and it follows your changes: an open page asks again every minute. **Turn off** ends a link for good; sharing again makes a new one. **Copy as text** gives the same day or trip as plain words for a chat. Your notes stay out of both unless you switch on **Show my notes**, which is kept for each link. The page opens in the theme you had on when you copied the link.
 
 - **What a link gives away.** Only what the page shows. Left-out and skipped shops, stars, opening hours, the Google list and your other trips are never sent. A link to a dated day follows that date, not the shops that were on it. Links are 192-bit random, kept in `shares.json`, marked `noindex`, and an unknown one gets the same "not found" as one that was turned off. Deleting a trip turns its links off.
 - **Where the times come from.** Your own page works them out, as it needs Google's hours and road times, and sends the server only the results: which shop, from when to when, and how long the way there is. So a visitor sees the times you see, and opening a link never fetches hours or touches `GOOGLE_MONTHLY_LOOKUPS`. After a change made without a signal, the link catches up once your page is online again.

@@ -1,7 +1,7 @@
 // The Share dialog, and keeping shared links up to date. Used by app.js, which passes in what it needs.
 function Sharing({ $, esc, api, hhmm, longDay, count, now, safe }) {
   let links = [], all = false, notes = false, sent = '', timer, msg = '', busy = false;
-  const base = location.origin + '/s/', nameOf = D => D.date ? longDay(D.date) : D.name;
+  const base = location.origin + '/s/', urlOf = l => base + l.token + (Look.id === 'minimal' ? '' : '?look=' + Look.id), nameOf = D => D.date ? longDay(D.date) : D.name;
   const isDay = (l, n, d = n.day) => !!l.day && (l.day.date ? n.days.findIndex(D => D.date === l.day.date) === d : l.day.i === d);
   const scope = n => all || n.days.length < 2 ? null : n.days[n.day].date ? { date: n.days[n.day].date } : { i: n.day };
   const current = n => links.find(l => scope(n) ? isDay(l, n) : !l.day);
@@ -20,8 +20,8 @@ function Sharing({ $, esc, api, hhmm, longDay, count, now, safe }) {
     $('share').innerHTML = `<h2 id="sh-h">Share</h2>
       ${many ? `<div class="acts pick" role="group" aria-label="What to share"><button id="sh-day" aria-pressed="${!whole}">${esc(nameOf(D))}</button><button id="sh-all" aria-pressed="${whole}">Whole trip</button></div>` : ''}
       <label class="check"><input type="checkbox" id="sh-notes"${on ? ' checked' : ''}${busy ? ' disabled' : ''}> Show my notes</label>
-      ${l ? `<label for="sh-url">Private link<input id="sh-url" readonly value="${esc(base + l.token)}"></label><p class="note">Anyone with this link can look, without a password, but not change anything. It follows your changes.</p>
-        <div class="acts"><button id="sh-copy" class="main">Copy link</button>${navigator.share ? '<button id="sh-send">Send…</button>' : ''}<a class="go" href="${esc(base + l.token)}" target="_blank" rel="noopener">Open</a><button class="warn" data-off="${esc(l.token)}"${busy ? ' disabled' : ''}>Turn off</button></div>`
+      ${l ? `<label for="sh-url">Private link<input id="sh-url" readonly value="${esc(urlOf(l))}"></label><p class="note">Anyone with this link can look, without a password, but not change anything. It follows your changes.</p>
+        <div class="acts"><button id="sh-copy" class="main">Copy link</button>${navigator.share ? '<button id="sh-send">Send…</button>' : ''}<a class="go" href="${esc(urlOf(l))}" target="_blank" rel="noopener">Open</a><button class="warn" data-off="${esc(l.token)}"${busy ? ' disabled' : ''}>Turn off</button></div>`
     : `<p class="note">A link lets anyone who has it see the shops, times and map, without a password. They can’t change anything, and you can turn it off.</p><div class="acts"><button id="sh-make" class="main"${busy ? ' disabled' : ''}>${busy ? 'Making the link…' : 'Make a link'}</button></div>`}
       <div class="acts text"><button id="sh-text">Copy as text</button></div>
       <p class="sub" id="sh-msg" role="status">${esc(msg)}</p><textarea id="sh-out" rows="6" readonly aria-label="The plan as text" hidden></textarea>
@@ -56,8 +56,8 @@ function Sharing({ $, esc, api, hhmm, longDay, count, now, safe }) {
     const b = e.target.closest('button,input'), id = b?.id, n = now(), l = n && current(n); if (!b) return;
     if (id === 'sh-day' || id === 'sh-all') { all = id === 'sh-all'; msg = ''; notes = false; return draw(); }
     if (id === 'sh-make') return make(); if (id === 'sh-text') return copyText();
-    if (id === 'sh-url') return b.select(); if (id === 'sh-copy') { if (!await copy(base + l.token, 'Link copied.')) { $('sh-url').select(); tell('Copying was blocked. The link is selected, so you can copy it.'); } return; }
-    if (id === 'sh-send') return void navigator.share({ title: n.name, url: base + l.token }).catch(() => { });
+    if (id === 'sh-url') return b.select(); if (id === 'sh-copy') { if (!await copy(urlOf(l), 'Link copied.')) { $('sh-url').select(); tell('Copying was blocked. The link is selected, so you can copy it.'); } return; }
+    if (id === 'sh-send') return void navigator.share({ title: n.name, url: urlOf(l) }).catch(() => { });
     if (b.dataset.off && confirm('Turn off this link? It stops working for everyone who has it, and a new one will be different.') && await ask('DELETE', { token: b.dataset.off })) tell('The link is off.');
   });
   return { soon, send, open: () => { if (!now()) return; msg = ''; notes = false; draw(); $('share').showModal(); }, links: l => { links = l || []; sent = ''; if ($('share').open) draw(); soon(); } };

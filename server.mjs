@@ -123,14 +123,14 @@ async function readList(id, fresh) {
 
 // ---- requests
 const PUB = new URL('./public/', import.meta.url);
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
-const files = new Map(['index.html', 'app.js', 'solver.js', 'style.css', 'icon.png', 'manifest.webmanifest', 'share.js', 'shared.js', 'share.css'].map(f => ['/' + f, { body: readFileSync(new URL(f, PUB)), type: TYPES[extname(f)] }])); files.set('/', files.get('/index.html'));
-const SHARED = readFileSync(new URL('shared.html', PUB)); // the shared page, the same for every link: it holds nothing about the trip
-const VERSION = createHash('sha256').update(Buffer.concat([{ body: SHARED }, ...files.values()].map(f => f.body))).digest('hex').slice(0, 12); // sent with every answer, so a page from before an update knows to reload
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
+const files = new Map(readdirSync(PUB).filter(f => TYPES[extname(f)]).map(f => ['/' + f, { body: readFileSync(new URL(f, PUB)), type: TYPES[extname(f)] }])); files.set('/', files.get('/index.html'));
+const SHARED = files.get('/shared.html').body; // the shared page, the same for every link: it holds nothing about the trip
+const VERSION = createHash('sha256').update(Buffer.concat([...files.values()].map(f => f.body))).digest('hex').slice(0, 12); // sent with every answer, so a page from before an update knows to reload
 const G = 'https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.googleusercontent.com';
 const CSP = GOOGLE
-  ? `default-src 'self'; script-src 'self' 'unsafe-eval' blob: ${G}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: ${G}; connect-src 'self' data: blob: ${G} https://router.project-osrm.org https://nominatim.openstreetmap.org; frame-src https://*.google.com; worker-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`
-  : `default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://tile.openstreetmap.org https://cdnjs.cloudflare.com; connect-src 'self' https://router.project-osrm.org https://nominatim.openstreetmap.org; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`;
+  ? `default-src 'self'; script-src 'self' 'unsafe-eval' blob: ${G}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: ${G}; connect-src 'self' data: blob: ${G} https://router.project-osrm.org https://nominatim.openstreetmap.org; frame-src https://*.google.com; worker-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`
+  : `default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://tile.openstreetmap.org https://cdnjs.cloudflare.com; connect-src 'self' https://router.project-osrm.org https://nominatim.openstreetmap.org; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`;
 const HEAD = { 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', ...(SECURE ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}) };
 async function json(req) {
   let n = 0; const parts = []; for await (const c of req) { if ((n += c.length) > 2e6) throw fail(413, 'too_big'); parts.push(c); }

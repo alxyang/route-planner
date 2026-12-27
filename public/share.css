@@ -3,11 +3,13 @@ header #btn-share{margin-inline-start:auto;flex:none}header #btn-menu{flex:none}
 #share .pick>*{flex:1}#share [aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}#share .check{margin:10px 0}#share .note{margin:8px 0 12px}
 #share .text{margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}#share #sh-msg{min-height:20px;margin:10px 0 0}#sh-out{margin-top:8px}
 #share h3{font-size:15px;margin:18px 0 2px}#share li{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}#share li span{flex:1}
+[data-theme=metro] #btn-share{border-radius:8px}[data-theme=signs] #btn-share{background:var(--ink);color:var(--dark);border-radius:6px}[data-theme=zine] #btn-share{background:var(--navy);color:#fff;border:0;box-shadow:none}
+@media(min-width:761px){[data-theme=metro] #btn-share{background:var(--field)}}
 
 /* the shared page: the app's own look, without anything to press but tabs and directions */
 .shared{--bar:0px}.shared h1{margin:0;font-size:22px;line-height:1.2;overflow-wrap:anywhere}
 .shared main{padding-top:14px}.shared .stick{padding-bottom:0;margin-top:8px}.shared #sum{margin:10px 0 0}
-.shared .stop{grid-template-columns:32px minmax(0,1fr) auto;padding:10px 0}.shared .what{margin-inline-start:14px}.shared .stop .go{font-size:14px;margin-inline-start:10px}
-.shared .group h2{font-size:20px}.shared .on .nm{text-decoration:underline;text-underline-offset:4px}.shared li li{scroll-margin:70px 0 40px}
+.shared .what{padding:10px 0}:is([data-theme=metro],[data-theme=zine]) .shared .stop .sub b{display:none}.shared .stop .go{font-size:14px;margin-inline-start:10px}
+.shared .on .nm{text-decoration:underline;text-underline-offset:4px}.shared li li{scroll-margin:70px 0 40px}
 .shared #gone{padding:18vh 0;text-align:center}.alone #map{display:none}.alone #panel{width:auto;margin:0;border:0}
 @media(min-width:761px){.shared main{padding-top:22px}.shared h1{font-size:28px}.alone #panel{max-width:none}}
