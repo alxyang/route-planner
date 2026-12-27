@@ -4,6 +4,7 @@ import { createHmac, randomBytes, timingSafeEqual, createHash } from 'node:crypt
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { shares } from './share.mjs';
+import { finder, webUrl, isInsta, handleIn } from './links.mjs';
 
 const env = process.env;
 const PASSWORD = env.APP_PASSWORD || '';
@@ -47,7 +48,8 @@ const locked = ip => { misses = misses.filter(m => m.t > Date.now() - 15 * 60e3)
 const cache = new Map(), DAY = 864e5;
 const month = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit' }).format(); // Google's billing month
 const left = () => Math.max(0, CAP - (used.month === month() ? used.n : 0));
-function spend() { if (!left()) throw fail(429, 'cap'); used = { month: month(), n: CAP - left() + 1 }; write('google-usage.json', used); }
+const SHARED_CAP = Math.floor(CAP / 3), KEPT = Math.floor(CAP / 9), sharedLeft = () => Math.min(left() - KEPT, SHARED_CAP - (used.month === month() ? used.shared || 0 : 0)); // the part of those that people with a link can set off, never the last KEPT
+function spend(shared) { if ((shared ? sharedLeft() : left()) < 1) throw fail(429, 'cap'); const now = used.month === month() ? used : {}; used = { month: month(), n: (now.n || 0) + 1, shared: (now.shared || 0) + (shared ? 1 : 0) }; write('google-usage.json', used); }
 const fail = (status, code) => Object.assign(Error(code), { status, code });
 async function google(path, fields, body) {
   let r; try { r = await fetch(API + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(10000), headers: { 'X-Goog-Api-Key': PLACES, 'X-Goog-FieldMask': fields, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); }
@@ -69,32 +71,47 @@ function hours(d, now = Date.now()) {
     if (cur.length === 1 && !cur[0].close) for (const k in dates) dates[k] = [0, 1439];
     else for (const p of cur) { const k = iso(p.open.date); if (k in dates) dates[k] = span(dates[k], p); }
   }
-  return { week, dates };
+  return { week, dates, all: everyHour(reg, cur, dates) };
 }
-const FIELDS = 'id,displayName,formattedAddress,location,regularOpeningHours.periods,currentOpeningHours.periods,utcOffsetMinutes,businessStatus,googleMapsUri';
-async function details(id) {
-  const c = cache.get(id); if (c && c.at > Date.now() - DAY) return c.v; cache.delete(id);
-  spend(); const d = await google('/places/' + encodeURIComponent(id), FIELDS);
-  const v = { id, name: d.displayName?.text || '', address: d.formattedAddress || '', lat: d.location?.latitude ?? null, lng: d.location?.longitude ?? null, status: d.businessStatus || '', url: d.googleMapsUri || '', ...hours(d) };
-  cache.set(id, { at: Date.now(), v }); return v;
+// The same in full, for showing: every opening of a day, lunch breaks included. A close after midnight runs past 1440.
+function everyHour(reg, cur, dates) {
+  const spans = (l, mine) => l.length === 1 && !l[0].close ? [[0, 1440]] : l.filter(mine).map(p => { const o = mins(p.open), c = p.close ? mins(p.close) + (p.close.day !== p.open.day ? 1440 : 0) : 1440; return [o, c]; }).sort((a, b) => a[0] - b[0]);
+  const iso = x => `${x.year}-${String(x.month).padStart(2, '0')}-${String(x.day).padStart(2, '0')}`;
+  return { week: reg?.length ? Array.from({ length: 7 }, (_, d) => spans(reg, p => p.open.day === d)) : null, dates: Object.fromEntries(Object.keys(dates).map(k => [k, spans(cur, p => iso(p.open.date) === k)])) };
 }
-// Where shops are, for shared pages. Those never fetch hours, so a link can't use up the lookups above. A shop with no saved position
-// needs one from Google: asking for that alone is a separate, cheaper kind of lookup (10,000 free a month), counted and capped on its own.
-const PINCAP = 2000, spots = new Map(); let pinned = read('google-pins.json', { month: '', n: 0 });
+const FIELDS = 'id,displayName,formattedAddress,location,regularOpeningHours.periods,currentOpeningHours.periods,utcOffsetMinutes,businessStatus,googleMapsUri,websiteUri';
+const asking = new Map(), insta = finder({ read, write, base: env.SITES_BASE });
+async function details(id, shared) {
+  const c = cache.get(id); if (c && c.at > Date.now() - DAY) return c.v; cache.delete(id); if (asking.has(id)) return asking.get(id); // two askers share one lookup
+  const p = (async () => {
+    spend(shared); const d = await google('/places/' + encodeURIComponent(id), FIELDS), site = webUrl(d.websiteUri || ''), own = isInsta(site);
+    const v = { id, name: d.displayName?.text || '', address: d.formattedAddress || '', lat: d.location?.latitude ?? null, lng: d.location?.longitude ?? null, status: d.businessStatus || '', url: d.googleMapsUri || '', web: own ? '' : site, insta: own ? handleIn(site) : '', ...hours(d) };
+    cache.set(id, { at: Date.now(), v }); return v;
+  })().finally(() => asking.delete(id)); asking.set(id, p); return p;
+}
+const withInsta = v => ({ ...v, insta: v.insta || insta.known(v.id) || '' });
+
+// What Google knows about the shops on a shared page. Visitors use the same day-long memory as the app, so they mostly cost nothing; past
+// SHARED_CAP they get what is in memory. A shop with no saved position then still needs one: asking for that alone is a separate, cheaper
+// kind of lookup (10,000 free a month), counted and capped on its own.
+const PINCAP = 2000, spots = new Map(), missed = new Map(); let pinned = read('google-pins.json', { month: '', n: 0 });
 function spot(id) { // a promise, so visitors who arrive together share one lookup; a failure is remembered for ten minutes
-  const full = cache.get(id); if (full && full.at > Date.now() - DAY && full.v.lat != null) return { lat: full.v.lat, lng: full.v.lng };
   const c = spots.get(id); if (c && c.until > Date.now()) return c.p; const n = pinned.month === month() ? pinned.n : 0; if (n >= PINCAP) return null;
   pinned = { month: month(), n: n + 1 }; write('google-pins.json', pinned); const e = { until: Date.now() + DAY };
   e.p = google('/places/' + encodeURIComponent(id), 'location').then(d => d.location ? { lat: d.location.latitude, lng: d.location.longitude } : null, () => { e.until = Date.now() + 6e5; return null; });
   spots.set(id, e); return e.p;
 }
-async function pins(stops) {
-  const at = new Map(), todo = [...stops];
-  await Promise.all(Array.from({ length: 5 }, async () => { for (let s; s = todo.shift();) { const own = s.lat != null && s.lng != null ? { lat: s.lat, lng: s.lng } : null; at.set(s, (GOOGLE && s.gid && (!own || s.pin === 'a') && await spot(s.gid)) || own); } }));
-  return at;
+async function known(id) { // a shop's details for a visitor, or null. One that failed isn't asked about again for an hour.
+  const c = cache.get(id); if (!(c && c.at > Date.now() - DAY) && !asking.has(id) && (missed.get(id) > Date.now() || sharedLeft() < 1)) return null;
+  try { const v = await details(id, true); insta.find(id, v.insta ? '' : v.web); return withInsta(v); } catch (e) { if (!e.code) throw e; missed.set(id, Date.now() + (e.code === 'gone' ? DAY : 36e5)); return null; }
 }
-const share = shares({ read, write, trips, fail, pins, mapsKey: GOOGLE ? MAPS : null });
-setInterval(() => { for (const [k, c] of spots) if (c.until < Date.now()) spots.delete(k); for (const [k, c] of cache) if (c.at < Date.now() - DAY) cache.delete(k); }, 36e5).unref();
+async function facts(stops) { // answers within 8 seconds with what it has; the page asks again in a minute
+  const own = s => s.lat != null && s.lng != null ? { lat: s.lat, lng: s.lng } : null, at = new Map(stops.map(s => [s, { ...own(s) }])), todo = GOOGLE ? stops.filter(s => s.gid) : [];
+  const work = Promise.all(Array.from({ length: 5 }, async () => { for (let s; s = todo.shift();) { const g = await known(s.gid), need = !own(s) || s.pin === 'a'; at.set(s, { ...own(s), ...(need && (g?.lat != null ? { lat: g.lat, lng: g.lng } : await spot(s.gid))), g }); } }));
+  let t; await Promise.race([work, new Promise(ok => { t = setTimeout(ok, 8000); })]).finally(() => clearTimeout(t)); return at;
+}
+const share = shares({ read, write, trips, fail, facts, webUrl, mapsKey: GOOGLE ? MAPS : null });
+setInterval(() => { for (const [k, c] of spots) if (c.until < Date.now()) spots.delete(k); for (const [k, t] of missed) if (t < Date.now()) missed.delete(k); for (const [k, c] of cache) if (c.at < Date.now() - DAY) cache.delete(k); }, 36e5).unref();
 
 // ---- shared Google Maps lists. Google has no official way to read one, so this asks the address its own share page uses.
 // If Google changes that, the check fails with list_unreadable and nobody's plan is touched.
@@ -181,13 +198,18 @@ async function route(req, path, query, send) {
     const bias = Number.isFinite(near?.lat) && Number.isFinite(near?.lng) ? { locationBias: { circle: { center: { latitude: near.lat, longitude: near.lng }, radius: 30000 } } } : {};
     if (!left()) throw fail(429, 'cap');
     const r = await google('/places:searchText', 'places.id', { textQuery: q, pageSize: 1, ...bias }), id = r.places?.[0]?.id; // asking for IDs alone is free
-    return send(200, { place: id ? await details(id) : null, left: left() });
+    return send(200, { place: id ? withInsta(await details(id)) : null, left: left() });
   }
   if (is('POST', '/api/places/details')) {
     const { ids } = await json(req); if (!Array.isArray(ids) || ids.length > 100 || ids.some(x => typeof x !== 'string' || !/^[\w-]{5,300}$/.test(x))) throw fail(400, 'bad_ids');
     const todo = [...new Set(ids)], places = []; let error = null;
-    await Promise.all(Array.from({ length: 5 }, async () => { for (let id; !(error && error !== 'gone') && (id = todo.shift());) try { places.push(await details(id)); } catch (e) { if (!e.code) throw e; if (e.code !== 'gone') error = e.code; } }));
+    await Promise.all(Array.from({ length: 5 }, async () => { for (let id; !(error && error !== 'gone') && (id = todo.shift());) try { places.push(withInsta(await details(id))); } catch (e) { if (!e.code) throw e; if (e.code !== 'gone') error = e.code; } }));
     return send(200, { places, error, left: left() });
+  }
+  if (is('POST', '/api/places/insta')) { // looks at the shops' own websites; apart from the hours, so those never wait for it
+    const { ids } = await json(req); if (!Array.isArray(ids) || ids.length > 100 || ids.some(x => typeof x !== 'string')) throw fail(400, 'bad_ids');
+    const todo = ids.map(id => cache.get(id)?.v).filter(v => v && !v.insta), out = {}; await Promise.all(Array.from({ length: 8 }, async () => { for (let v; v = todo.shift();) { const h = await insta.find(v.id, v.web); if (h) out[v.id] = h; } }));
+    return send(200, { insta: out });
   }
   throw fail(404, 'not_found');
 }

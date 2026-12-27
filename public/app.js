@@ -22,7 +22,7 @@ const fresh = (name = 'My trip') => ({ v: 1, name, stops: [], days: [newDay(1)],
 
 // ---- your data and Google's. A shop's `own` holds what you typed or looked up elsewhere, and is all that gets saved.
 // apply() lays Google's position and hours over it for the day's date. Hours and pins you set yourself win.
-const OWN = ['lat', 'lng', 'pin', 'open', 'close', 'src'], KEEP = ['id', 'name', 'addr', 'q', 'gid', 'nog', 'dwell', 'day', 'opt', 'done', 'skip', 'area', 'note', 'out', 'lk', 'ownNote', 'star', 'rush', 'drop', 'stay'];
+const OWN = ['lat', 'lng', 'pin', 'open', 'close', 'src'], KEEP = ['id', 'name', 'addr', 'q', 'gid', 'nog', 'dwell', 'day', 'opt', 'done', 'skip', 'area', 'note', 'out', 'lk', 'ownNote', 'star', 'rush', 'drop', 'stay', 'web', 'insta'];
 const FLAGS = ['star', 'rush', 'stay', 'ownNote'], LAID = ['shut', 'off', 'dayOff', 'on', 'own', 'more']; // flags are always written out, so the server can tell "off" from "this page doesn't know about it"; LAID is worked out here and never saved
 const pack = () => ({ ...S, stops: S.stops.map(s => ({ ...s.more, ...Object.fromEntries(KEEP.filter(k => s[k] != null).map(k => [k, s[k]])), ...Object.fromEntries(FLAGS.map(k => [k, !!s[k]])), lk: s.lk || false, ...s.own })) });
 const unpack = p => ({ ...fresh(), ...p, stops: p.stops.map(s => ({ ...s, ...(s.out === 'You left this one out' ? { out: NOPE } : {}), more: Object.fromEntries(Object.entries(s).filter(([k]) => ![...KEEP, ...OWN, ...LAID].includes(k))), own: Object.fromEntries(OWN.map(k => [k, s[k] ?? null])) })) }); // the old wording for a struck-out shop; `more`: anything a newer version of this app saved, passed back untouched
@@ -272,6 +272,7 @@ function drawList(p) {
 const struck = s => s.out === NOPE;
 const STAR = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1L3.2 9.6l6.1-.8z"/></svg>';
 const waits = w => w >= 1 ? `, then wait ${dur(w)} for opening` : '';
+const linksOf = s => { const g = G.get(s.gid); return { name: s.name, insta: s.insta || g?.insta, web: s.web || g?.web }; }; // yours win; Google's website is never saved
 function row(r, i) {
   const s = r.stop, src = SRC[s.src], next = i != null && !s.done && nextRow(plans[day])?.stop === s;
   const l = r.leg?.mode === 'walk' ? `<p class="leg">Walk ${Math.max(1, Math.round(r.leg.min))} min${waits(r.begin - r.arrive)}</p>` : '';
@@ -279,7 +280,7 @@ function row(r, i) {
   return `<li class="${r.over > 0 ? 'late' : ''} ${s.done ? 'done' : ''} ${next ? 'next' : ''} ${struck(s) ? 'struck' : ''}">${l}<div class="stop${at ? ' timed' : ''}"><span class="n">${i == null ? '–' : i + 1}</span>
     <button id="o-${esc(s.id)}" data-open="${esc(s.id)}" aria-expanded="${openId === s.id}">${at}<span class="nm">${esc(s.name)}</span>${s.opt ? ' <span class="tag">optional</span>' : ''}${s.rush ? ' <span class="tag">going early</span>' : ''}${s.stay && !s.done && !s.out ? ' <span class="tag">your day</span>' : ''}
     ${struck(s) ? '' : s.shut ? `<span class="sub warn">${esc(s.shut)}${s.dayOff && S.days.length > 1 ? ', and on every other day you’re free' : ''}</span>` : `<span class="sub">${i == null || s.done ? '' : `<b>${hhmm(r.begin)}</b> `}Open ${hhmm(s.open)}–${hhmm(s.close)}${src ? ` (${src})` : ''}${s.off ? `, closed ${s.off}` : ''}</span>`}${s.note ? `<span class="sub note1">“${esc(s.note)}”</span>` : ''}${s.pin === 'a' ? '<span class="sub">Pin is approximate</span>' : ''}${i == null && s.skip && !s.shut ? '<span class="sub">Optional, and there’s no time for it</span>' : ''}${r.over > 0 ? `<span class="sub warn">Closes ${dur(r.over)} before you’d finish here</span>` : ''}</button>
-    ${struck(s) || s.shut && s.drop ? `<button class="back" data-back="${esc(s.id)}" aria-label="Put ${esc(s.name)} back">Put back</button>` : `<button class="star" id="s-${esc(s.id)}" data-star="${esc(s.id)}" aria-pressed="${!!s.star}" aria-label="Priority: ${esc(s.name)}">${STAR}</button><label class="tick"><input type="checkbox" id="t-${esc(s.id)}" data-done="${esc(s.id)}" aria-label="Visited ${esc(s.name)}"${s.done ? ' checked' : ''}></label>`}</div>${openId === s.id ? editor(s, i, r) : ''}</li>`;
+    ${struck(s) || s.shut && s.drop ? `<button class="back" data-back="${esc(s.id)}" aria-label="Put ${esc(s.name)} back">Put back</button>` : `<button class="star" id="s-${esc(s.id)}" data-star="${esc(s.id)}" aria-pressed="${!!s.star}" aria-label="Priority: ${esc(s.name)}">${STAR}</button><label class="tick"><input type="checkbox" id="t-${esc(s.id)}" data-done="${esc(s.id)}" aria-label="Visited ${esc(s.name)}"${s.done ? ' checked' : ''}></label>`}</div>${struck(s) ? '' : ShopLinks.line(linksOf(s))}${openId === s.id ? editor(s, i, r) : ''}</li>`;
 }
 // The bar at the bottom: where to go next, or the pin you tapped
 function drawNext(p) {
@@ -306,8 +307,10 @@ function editor(s, i, r) {
   return `<div class="edit" data-id="${esc(s.id)}"><p class="sub">${esc(s.addr || G.get(s.gid)?.address || s.q)}</p>
     <div class="acts"><a class="go main" target="_blank" rel="noopener" href="${esc(dirs(s, r.leg))}">Directions</a><a class="go" href="${esc(gurl(s))}" target="_blank" rel="noopener">Google Maps</a>${i == null || s.done ? '' : '<button data-act="up">Move up</button><button data-act="down">Move down</button>'}${s.star && !s.done && !s.shut ? `<button data-act="${s.rush ? 'calm' : 'weigh'}">${s.rush ? 'Stop going early' : 'Go early'}</button>` : ''}${s.done ? '' : s.out ? '<button data-act="out">Put back</button>' : '<button data-act="out">Not going</button>'}<button data-act="edit" aria-expanded="${editing}">Edit</button></div>${dayPick(s)}
     ${!editing ? '' : `<div class="grid">${f('name', 'Name', `<input id="e-name" value="${esc(s.name)}">`)}${f('area', 'Area', `<input id="e-area" value="${esc(s.area || '')}">`)}${f('addr', 'Address', `<input id="e-addr" value="${esc(s.addr || '')}">`)}${f('note', 'Note', `<input id="e-note" value="${esc(s.note || '')}">`)}
+    ${f('insta', 'Instagram', `<input id="e-insta" value="${esc(s.insta || '')}" placeholder="${esc(G.get(s.gid)?.insta || '@shop')}" autocapitalize="none" autocomplete="off">`)}${f('web', 'Website', `<input id="e-web" inputmode="url" value="${esc(s.web || '')}" placeholder="${esc(G.get(s.gid)?.web || 'shop.com')}" autocapitalize="none" autocomplete="off">`)}
     ${f('open', 'Opens', `<input type="time" id="e-open" value="${hhmm(s.open)}">`)}${f('close', 'Closes', `<input type="time" id="e-close" value="${hhmm(s.close)}">`)}
     ${f('dwell', 'Minutes there', `<input type="number" id="e-dwell" min="0" max="600" inputmode="numeric" value="${s.dwell}">`)}</div>
+    <p class="sub">Links come from Google and the shop’s website. Type your own to replace one, or “none” to hide it.</p>
     ${f('pos', 'Position: coordinates or a full Google Maps link', `<input id="e-pos" value="${placed(s) ? s.lat + ', ' + s.lng : ''}">`)}
     ${G.has(s.gid) ? `<div>Matched on Google to <b>${esc(G.get(s.gid).name)}</b>, ${esc(G.get(s.gid).address)}. <button data-act="nog">Not this shop</button></div>` : ''}${s.own.src === 'you' && G.has(s.gid) ? '<button data-act="ghours">Use Google’s hours</button>' : ''}
     <label class="check"><input type="checkbox" id="e-opt"${s.opt ? ' checked' : ''}> Optional, skip if time runs out</label>
@@ -375,6 +378,13 @@ async function show() { // fetch what Google knows about the linked shops: the d
     }
     tried.add(d); settle(); drawGoogle(); drawLost();
   }
+  socials();
+}
+const looked = new Set();
+async function socials() { // Google doesn't know a shop's Instagram, so the server looks for it on the shop's own website
+  const ids = [...G.values()].filter(g => g.web && !g.insta && !looked.has(g.id)).map(g => g.id).slice(0, 100); if (!ids.length) return; ids.forEach(id => looked.add(id));
+  try { const { insta } = await api('places/insta', 'POST', { ids }); for (const id in insta) if (G.has(id)) G.get(id).insta = insta[id]; if (Object.keys(insta).length && S) redraw(); } catch (e) { } // it's an extra: say nothing
+  socials();
 }
 async function link(list) { // match shops to Google places
   if (busy) return; const found = []; let error = '';
@@ -386,7 +396,7 @@ async function link(list) { // match shops to Google places
       left = r.left; if (r.place) { G.set(r.place.id, r.place); found.push([s.id, r.place.id]); } }
     catch (e) { if (e.status === 401) { login(); } if (e.code === 'cap') left = 0; error = e.code; if (e.code !== 'gone') break; }
   }
-  busy = ''; if (found.length) change(() => found.forEach(([id, gid]) => { const s = S.stops.find(x => x.id === id); if (s) s.gid = gid; })); else { drawGoogle(); drawLost(); }
+  busy = ''; socials(); if (found.length) change(() => found.forEach(([id, gid]) => { const s = S.stops.find(x => x.id === id); if (s) s.gid = gid; })); else { drawGoogle(); drawLost(); }
   say((error ? why(error) + ' ' : '') + `Matched ${found.length} of ${list.length}. Open a shop to check Google has the right one.`);
 }
 
@@ -573,13 +583,13 @@ async function getRoads() {
     settle();
   } catch (e) { } // straight-line estimates stay in use
 }
-const redraw = () => { if (!document.activeElement?.closest?.('.edit,dialog')) draw(); };
+const redraw = () => { if (!document.activeElement?.closest?.('.edit,dialog:not(#share)')) draw(); };
 
 // ---- importing and copying
 function bring(text, how) {
   const got = Route.parse(text); if (!got.length) return false;
   const old = new Map(); S.stops.forEach(s => old.set(s.q.toLowerCase(), s));
-  const make = (g, d) => { const e = old.get(g.q.toLowerCase()), s = { id: uid(), addr: e?.addr || '', gid: e?.gid, nog: e?.nog, dwell: e?.dwell ?? 12, done: false }, w = { lat: null, lng: null, pin: null, open: 600, close: 1260, src: 'assumed', ...e?.own }; s.own = w;
+  const make = (g, d) => { const e = old.get(g.q.toLowerCase()), s = { id: uid(), addr: e?.addr || '', gid: e?.gid, nog: e?.nog, web: e?.web, insta: e?.insta, dwell: e?.dwell ?? 12, done: false }, w = { lat: null, lng: null, pin: null, open: 600, close: 1260, src: 'assumed', ...e?.own }; s.own = w;
     Object.assign(s, { name: g.name, q: g.q, opt: g.opt, day: d }); if (g.lat != null) Object.assign(w, { lat: g.lat, lng: g.lng, pin: 'y' });
     if (g.open != null) { w.open = g.open; w.src = 'plan'; } if (g.close != null) { w.close = g.close; w.src = 'plan'; } if (w.close <= w.open) w.close = Math.min(DAY - 1, w.open + 60); return s; };
   change(() => {
@@ -677,6 +687,7 @@ function wire() {
     const f = t.id.slice(2);
     if (f === 'name' || f === 'addr') return change(() => { s[f] = t.value.trim() || s[f]; }, 'keep');
     if (f === 'open' || f === 'close') { const n = { open: s.open, close: s.close, [f]: v }; if (v == null || n.close <= n.open) { say('Closing time has to be after opening time. For a shop open past midnight, use 23:59.'); return draw(); } say(''); return change(() => Object.assign(s.own, n, { src: 'you' })); }
+    if (f === 'insta' || f === 'web') { const v = ShopLinks[f](t.value); if (v === undefined) { say(f === 'insta' ? 'That isn’t an Instagram name. Type it as @shop or paste a link to the account.' : 'That isn’t a web address.'); return draw(); } say(''); return change(() => { s[f] = v; }, 'keep'); }
     if (f === 'area' || f === 'note') return change(() => { s[f] = t.value.trim() || null; if (f === 'note') s.ownNote = true; }, 'keep');
     if (f === 'dwell') return change(() => s.dwell = Math.min(600, Math.max(0, +t.value || 0)));
     if (f === 'opt') return change(() => { s.opt = t.checked; if (s.opt) s.star = s.rush = false; });

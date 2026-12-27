@@ -15,6 +15,14 @@ function links(shops) { // the most stops Google takes in a phone browser is 3 b
     return `<a class="go" target="_blank" rel="noopener" href="${esc(`https://www.google.com/maps/dir/?api=1&origin=${enc(c[0].q)}&destination=${enc(z.q)}${c.length > 2 ? '&waypoints=' + c.slice(1, -1).map(s => enc(s.q)).join('%7C') : ''}&travelmode=${walk ? 'walking' : T.mode}`)}">Shops ${no(c[0])}–${no(z)}${walk ? ', walking' : ''}</a>`; }).join('')}</div>` : '';
 }
 
+// ---- opening hours: the day's, and the whole week when you tap them
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], spans = l => !l.length ? 'Closed' : l.map(([a, b]) => b - a >= 1439 ? '24 hours' : hhmm(a) + '–' + hhmm(b)).join(', ');
+function hours(s, D, k) {
+  const h = s.hours; if (!h) return ''; const at = D.date ? new Date(D.date + 'T12:00').getDay() : -1, head = h.day ? h.day.length ? 'Open ' + spans(h.day) : 'Closed that day' : 'Opening hours'; if (!h.week) return `<span class="hrs">${head}</span>`;
+  const odd = h.day && spans(h.day) !== spans(h.week[at]); // a holiday, say
+  return `<details class="hrs" data-k="${k}"><summary>${head}</summary><table>${[1, 2, 3, 4, 5, 6, 0].map(d => `<tr${d === at ? ' class="at"' : ''}><th scope="row">${DAYS[d]}</th><td>${spans(h.week[d]).split(', ').map(x => `<span>${x}</span>`).join(', ')}</td></tr>`).join('')}</table>${odd ? `<p>${esc(longDay(D))} is different: ${h.day.length ? spans(h.day) : 'closed'}.</p>` : ''}</details>`;
+}
+
 // ---- drawing
 const area = g => { const n = {}; g.forEach(s => { if (s.area) n[s.area] = (n[s.area] || 0) + 1; }); return Object.keys(n).sort((a, b) => n[b] - n[a]).slice(0, 2).join(' and '); };
 const waits = w => w >= 1 ? `, then wait ${dur(w)} for opening` : '';
@@ -22,11 +30,12 @@ function draw() {
   const D = T.days[day], l = D?.shops || [], next = l.find(s => !s.done); document.title = T.name; $('name').textContent = T.name;
   $('tabs').parentElement.hidden = T.days.length < 2; $('tabs').innerHTML = T.days.map((x, d) => `<button role="tab" id="tab-${d}" data-d="${d}" aria-selected="${d === day}">${esc(shortDay(x)).replace(/^(\S+) (\S+)$/, '<span>$1</span> <b>$2</b>')}</button>`).join('');
   $('sum').innerHTML = !D ? 'This day is no longer in the plan.' : `<b>${esc(longDay(D))}</b><br>${D.off && !l.length ? 'Day off' : l.length ? `${l.length} ${l.length > 1 ? 'shops' : 'shop'}, ${hhmm(l[0].begin)}–${hhmm(l[l.length - 1].leave)}` : 'No shops planned yet.'}`;
-  let i = 0; const lost = l.filter(s => s.lat == null).length;
+  const open = new Set([...document.querySelectorAll('.hrs[open]')].map(x => x.dataset.k)); let i = 0; const lost = l.filter(s => s.lat == null).length;
   $('list').innerHTML = groups(l).map((g, w) => { const a = area(g), n = i + 1, first = a.split(' and ')[0], near = Look.local(first), head = a ? esc(a) : g.length > 1 ? `Shops ${n} to ${n + g.length - 1}` : 'Shop ' + n;
     return `<li class="group area a${w % 5}">${g[0].go === 'ride' ? `<p class="ride">${RIDE[T.mode] || 'Ride'} ${Math.round(g[0].min)} min${waits(g[0].wait)}</p>` : ''}<h2><b>${head}</b>${near ? `<i lang="zh-Hant">${near}</i>` : ''}<span>${g.length > 1 ? g.length + ' on foot' : ''}</span><em aria-hidden="true">${near || (a ? esc(first) : head)}</em></h2><ol>${g.map(s => { const k = i++;
-      return `<li id="shop-${k}" class="${s.done ? 'done' : ''} ${s === next ? 'next' : ''} ${pick === k ? 'on' : ''}">${s.go === 'walk' ? `<p class="leg">Walk ${Math.max(1, Math.round(s.min))} min${waits(s.wait)}</p>` : ''}<div class="stop${s.done ? '' : ' timed'}"><span class="n">${k + 1}</span><div class="what" data-open>${s.done ? '' : `<b class="t">${hhmm(s.begin)}</b> `}<span class="nm">${esc(s.name)}</span><span class="sub">${s.done ? 'Visited' : `<b>${hhmm(s.begin)}</b>until ${hhmm(s.leave)}`}</span>${s.note ? `<span class="sub note1">“${esc(s.note)}”</span>` : ''}</div><a class="go" target="_blank" rel="noopener" href="${esc(dirs(s))}" aria-label="Directions to ${esc(s.name)}">Directions</a></div></li>`; }).join('')}</ol></li>`; }).join('');
-  $('maps').innerHTML = links(l); $('about').textContent = (lost ? `${lost} of these ${lost > 1 ? 'aren’t' : 'isn’t'} on the map, but Directions still ${lost > 1 ? 'work' : 'works'}. ` : '') + 'Times are estimates and can change. You can look at this plan but not change it.'; drawMap();
+      return `<li id="shop-${k}" class="${s.done ? 'done' : ''} ${s === next ? 'next' : ''} ${pick === k ? 'on' : ''}">${s.go === 'walk' ? `<p class="leg">Walk ${Math.max(1, Math.round(s.min))} min${waits(s.wait)}</p>` : ''}<div class="stop${s.done ? '' : ' timed'}"><span class="n">${k + 1}</span><div class="what" data-open>${s.done ? '' : `<b class="t">${hhmm(s.begin)}</b> `}<span class="nm">${esc(s.name)}</span><span class="sub">${s.done ? 'Visited' : `<b>${hhmm(s.begin)}</b>until ${hhmm(s.leave)}`}</span>${s.note ? `<span class="sub note1">“${esc(s.note)}”</span>` : ''}</div><a class="go" target="_blank" rel="noopener" href="${esc(dirs(s))}" aria-label="Directions to ${esc(s.name)}">Directions</a></div>${ShopLinks.line(s, hours(s, D, day + ':' + s.name))}</li>`; }).join('')}</ol></li>`; }).join('');
+  document.querySelectorAll('.hrs[data-k]').forEach(x => { x.open = open.has(x.dataset.k); });
+  $('maps').innerHTML = links(l); $('about').textContent = (T.google ? 'Opening hours from Google Maps. ' : '') + (lost ? `${lost} of these ${lost > 1 ? 'aren’t' : 'isn’t'} on the map, but Directions still ${lost > 1 ? 'work' : 'works'}. ` : '') + 'Times are estimates and can change. You can look at this plan but not change it.'; drawMap();
 }
 const status = t => { $('state').textContent = t; };
 function gone() { T = null; raw = ''; document.title = 'Link not found'; document.body.classList.add('alone'); $('map').hidden = true; $('side').innerHTML = '<div id="gone"><h1>This link doesn’t work</h1><p>It may have been turned off, or part of it is missing. Ask the person who sent it for a new one.</p></div>'; }

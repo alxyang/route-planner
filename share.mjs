@@ -6,7 +6,7 @@ const ISO = /^\d{4}-\d\d-\d\d$/, NONE = { links: {}, times: {} };
 const num = (v, max = 1e5) => Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v * 10) / 10 : null;
 const hash = t => createHash('sha256').update(t).digest('hex');
 
-export function shares({ read, write, trips, fail, pins, mapsKey }) {
+export function shares({ read, write, trips, fail, facts, webUrl, mapsKey }) {
   const kept = read('shares.json', NONE), save = () => write('shares.json', kept);
   const byHash = new Map(Object.keys(kept.links).map(t => [hash(t), t])); // looked up by hash, so how long an answer takes says nothing about a near miss
   const mine = trip => Object.entries(kept.links).filter(([, l]) => l.trip === trip).map(([token, l]) => ({ token, day: l.day, notes: l.notes, at: l.at }));
@@ -46,10 +46,15 @@ export function shares({ read, write, trips, fail, pins, mapsKey }) {
     const only = l.day ? dayOf(plan, l.day) : null, use = l.day ? (only < 0 ? [] : [only]) : plan.days.map((_, d) => d);
     // the plan has the last word: a shop taken out or moved since the times came in isn't shown
     const rows = use.map(d => (times[d] || []).map(r => [r, stops.get(r.id)]).filter(([, s]) => s && s.day === d && !s.out && s.drop !== '*' && s.drop !== (plan.days[d].date || plan.days[d].name)));
-    const at = await pins(rows.flat().map(([, s]) => s));
-    return { name: String(plan.name || 'My trip'), whole: !l.day, mode: plan.set?.mode || 'driving', mapsKey, days: use.map((d, i) => ({
+    const at = await facts(rows.flat().map(([, s]) => s)); let google = false;
+    // Hours for showing: yours if you typed them, otherwise Google's for that date and the usual week, otherwise any other you have
+    const hours = (s, date) => { const g = at.get(s)?.g?.all, own = Number.isFinite(s.open) && Number.isFinite(s.close) && s.src && s.src !== 'assumed' ? { day: [[s.open, s.close]], week: null } : null;
+      if (s.src === 'you' || !g?.week && !g?.dates[date]) return own; google = true; return { day: date ? g.dates[date] || g.week?.[new Date(date + 'T12:00Z').getUTCDay()] || null : null, week: g.week }; };
+    const links = s => { const g = at.get(s)?.g, insta = s.insta || g?.insta || '', web = s.web || g?.web || ''; return { insta: /^[\w.]{2,30}$/.test(insta) && insta !== 'none' ? insta : '', web: webUrl(web) }; };
+    const days = use.map((d, i) => ({
       name: String(plan.days[d].name || ''), date: plan.days[d].date || null, off: !!plan.days[d].off,
-      shops: rows[i].map(([r, s]) => ({ name: s.name, q: s.q || s.name, gid: s.gid || null, area: s.area || null, ...(at.get(s) || { lat: null, lng: null }), begin: r.begin, leave: r.leave, go: r.go, min: r.min, wait: r.wait, done: !!s.done, ...(l.notes && s.note ? { note: String(s.note) } : {}) })) })) };
+      shops: rows[i].map(([r, s]) => ({ name: s.name, q: s.q || s.name, gid: s.gid || null, area: s.area || null, lat: at.get(s)?.lat ?? null, lng: at.get(s)?.lng ?? null, begin: r.begin, leave: r.leave, go: r.go, min: r.min, wait: r.wait, done: !!s.done, hours: hours(s, plan.days[d].date), ...links(s), ...(l.notes && s.note ? { note: String(s.note) } : {}) })) }));
+    return { name: String(plan.name || 'My trip'), whole: !l.day, mode: plan.set?.mode || 'driving', mapsKey, google, days };
   }
   return { mine, manage, has, view, forget: trip => { const l = mine(trip); l.forEach(x => drop(x.token)); if (l.length) save(); } };
 }

@@ -22,7 +22,9 @@ Both are needed: Google only allows its place data on its own map. Without them 
 
 **Cost.** Finding a shop's ID is free. Fetching its hours is a "Place Details Enterprise" call: 1,000 free a month, then $20 per 1,000 (December 2026). The app stops at `GOOGLE_MONTHLY_LOOKUPS` (default 900) and shows your own hours until the next month. Set a quota in Google Cloud too if anything else uses the project.
 
-**What is stored.** Google's terms allow keeping place IDs but not hours, so only IDs are saved. Hours and positions are fetched for the day you open and held in memory for up to 24 hours; a restart or a sleeping service means fetching them again.
+**Instagram and website.** The website comes with the hours, in the same lookup, at no extra cost. Google doesn't have a shop's Instagram, so the server opens the shop's own website and looks for a link to one; many shops have no website, or don't link to it there. Type your own under **Edit** to add or replace either, or `none` to hide it. `links.mjs` does the looking: it only goes to public internet addresses, reads at most 2 MB, and keeps the account name for 30 days in `instagram.json`.
+
+**What is stored.** Google's terms allow keeping place IDs but not hours or websites, so only IDs are saved. Hours and positions are fetched for the day you open and held in memory for up to 24 hours; a restart or a sleeping service means fetching them again.
 
 ### Other variables
 
@@ -39,6 +41,7 @@ node test/ui.test.mjs phone 390 844 dark    # browser checks, needs Playwright
 ## Layout
 
 - `server.mjs`: sign-in, shared lists, the saved trips, one file each (the first is `plan.json`, the rest `trip-<id>.json`; a deleted one is renamed, not erased; each save names the version it replaces; a stale one is refused and the page asks which to keep), Google lookups.
+- `links.mjs`: finds a shop's Instagram on its own website. `public/links.js` draws the line of links under a shop.
 - `share.mjs`: share links, the only thing that answers without the password. `public/share.js` is the Share dialog, `public/shared.html` and `shared.js` the page a visitor gets, `map.js` the map both pages use, `share.css` the look of both.
 - `public/solver.js`: travel times, the schedule, the route search and the list parser.
 - `public/style.css`: the layout, and the Minimal theme: black, white and one yellow, used only for the next shop. On a phone the list slides over a fixed map and the next shop stays at the bottom; a computer gets the same list beside the map.
@@ -61,8 +64,9 @@ A route only leaves a neighbourhood and comes back later when that saves about 4
 
 **Share**, next to Menu, makes a private link to the day on screen or the whole trip. It opens without the password and shows the shops, times, map and Google Maps directions, and which shops are ticked. It can't change anything, and it follows your changes: an open page asks again every minute. **Turn off** ends a link for good; sharing again makes a new one. **Copy as text** gives the same day or trip as plain words for a chat. Your notes stay out of both unless you switch on **Show my notes**, which is kept for each link. The page opens in the theme you had on when you copied the link.
 
-- **What a link gives away.** Only what the page shows. Left-out and skipped shops, stars, opening hours, the Google list and your other trips are never sent. A link to a dated day follows that date, not the shops that were on it. Links are 192-bit random, kept in `shares.json`, marked `noindex`, and an unknown one gets the same "not found" as one that was turned off. Deleting a trip turns its links off.
-- **Where the times come from.** Your own page works them out, as it needs Google's hours and road times, and sends the server only the results: which shop, from when to when, and how long the way there is. So a visitor sees the times you see, and opening a link never fetches hours or touches `GOOGLE_MONTHLY_LOOKUPS`. After a change made without a signal, the link catches up once your page is online again.
+- **What a link gives away.** Only what the page shows. Left-out and skipped shops, stars, the Google list and your other trips are never sent. A link to a dated day follows that date, not the shops that were on it. Links are 192-bit random, kept in `shares.json`, marked `noindex`, and an unknown one gets the same "not found" as one that was turned off. Deleting a trip turns its links off.
+- **Where the times come from.** Your own page works them out, as it needs Google's hours and road times, and sends the server only the results: which shop, from when to when, and how long the way there is. So a visitor sees the times you see. After a change made without a signal, the link catches up once your page is online again.
+- **Opening hours and links.** Each shop shows its hours for that day, the whole week when tapped, and its Instagram and website. Visitors use the same day-long memory as you do, so this mostly costs nothing. When it does need a lookup it counts towards `GOOGLE_MONTHLY_LOOKUPS`, but links can use at most a third of those a month and never the last ninth. After that a visitor sees the hours you typed, or none.
 - **Where the pins come from.** Saved positions are used as they are. A shop only Google can place needs its position looked up: a "Place Details Essentials" call, with its own 10,000 free a month (December 2026). Visitors share each answer for a day, and the server stops at 2,000 a month; after that the shop is missing from the map, but its directions still work.
 - **The map itself** is loaded with `GOOGLE_MAPS_BROWSER_KEY`, so anyone with a link can see that key and each visit counts as a map load (10,000 free a month). Keep its website restriction, and set a daily quota for map loads in Google Cloud if you share widely. Google's map script can see the address of the page it's on, link included.
 

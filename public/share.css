@@ -13,3 +13,11 @@ header #btn-share{margin-inline-start:auto;flex:none}header #btn-menu{flex:none}
 .shared .on .nm{text-decoration:underline;text-underline-offset:4px}.shared li li{scroll-margin:70px 0 40px}
 .shared #gone{padding:18vh 0;text-align:center}.alone #map{display:none}.alone #panel{width:auto;margin:0;border:0}
 @media(min-width:761px){.shared main{padding-top:22px}.shared h1{font-size:28px}.alone #panel{max-width:none}}
+
+/* the line under a shop, in the app and on the shared page: as wide as the shop's name, and the words give way to icons where it's tight */
+.links{container-type:inline-size;margin:-7px 0 6px;padding-inline-start:46px}.links>div{display:flex;flex-wrap:wrap;align-items:flex-start;gap:0 14px;font-size:13px;line-height:18px}
+.links a,.links summary,span.hrs{display:inline-flex;align-items:center;gap:5px;min-height:32px;color:var(--soft);text-decoration:none;cursor:pointer}.links a:hover .w,.links summary:hover{text-decoration:underline;text-underline-offset:3px}span.hrs{cursor:auto}
+.links summary{list-style:none}.links summary::-webkit-details-marker{display:none}.links summary::after{content:"";width:5px;height:5px;border:solid;border-width:0 1.5px 1.5px 0;transform:translateY(-1px) rotate(45deg);margin-inline-start:3px}.links [open] summary::after{transform:translateY(2px) rotate(-135deg)}
+.links [open]{flex-basis:100%}.links table{border-collapse:collapse;margin:0 0 8px}.links th,.links td{padding:2px 16px 2px 0;font-weight:400;text-align:start;vertical-align:top}.links td span{white-space:nowrap}.links .at>*{font-weight:700;color:var(--ink)}.links p{margin:0 0 8px}
+@container (max-width:310px){.hrs~a .w{display:none}.hrs~a{min-width:28px;justify-content:center}}
+[data-theme=label] .links{padding-inline-start:50px}[data-theme=signs] .links{padding-inline-start:0}[data-theme=zine] .links{padding-inline-start:74px}[data-theme=metro] .links{margin-top:-3px}
