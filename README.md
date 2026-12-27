@@ -59,7 +59,9 @@ Google has no official way to read a shared list, so this uses the address Googl
 
 **Dates** holds your first day, the number of days and your free hours for each, with days off. Planning shares the shops out over those days by neighbourhood, keeps them off days they're closed (a shop that turns out to be closed on its day moves to one it's open, the soonest if starred), and says when they don't all fit. Only this shares everything out again; any other change moves just the shop you touched. **Re-plan all days** does it again after you've starred, struck out or added shops; ones you've ticked stay put.
 
-**Your own order.** Hold a shop and drag it up or down its day (with a mouse, just drag), or tap **Reorder** for grips that move at once. The bar says what the change costs, with **Undo**. That day then keeps your order, while the other days are still planned for you; **Find the best order again** hands it back. Shops you've ticked stay first.
+**Your own order.** Hold a shop and drag it up or down its day (with a mouse, just drag), or tap **Reorder** for grips that move at once. While reordering, tap shops (or **Pick all** by an area's name) to move several together. The bar says what the change costs. That day then keeps your order, while the other days are still planned for you; **Find the best order again** hands it back.
+
+**Been here** ticks a shop off where it stands: it keeps its place and number, and the rest is planned from the last one you ticked. **Undo** is in the bar at the bottom after any change, and remembers the last ten even if the phone reloads the page.
 
 A route only leaves a neighbourhood and comes back later when that saves about 45 minutes or a shop would otherwise close. Shops a short walk apart, or close together with the same area name, count as one neighbourhood.
 

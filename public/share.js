@@ -6,7 +6,7 @@ function Sharing({ $, esc, api, hhmm, longDay, count, now, safe, hoursFor }) {
   const scope = n => all || n.days.length < 2 ? null : n.days[n.day].date ? { date: n.days[n.day].date } : { i: n.day };
   const current = n => links.find(l => scope(n) ? isDay(l, n) : !l.day);
   // What visitors see of the plan's timing. Google's hours and positions stay out of it.
-  const times = n => n.plans.map(p => p.rows.map(r => ({ id: r.stop.id, begin: r.begin, leave: r.leave, go: r.leg?.mode || null, min: r.leg?.min ?? null, wait: r.begin - r.arrive })));
+  const times = n => n.plans.map(p => p.rows.map(r => ({ id: r.stop.id, begin: r.begin, leave: r.leave, go: r.leg?.mode || null, min: r.leg?.min ?? null, wait: r.stop.done ? 0 : r.begin - r.arrive })));
 
   async function send() { // after a save, or when times change without one (Google's hours or road times came in)
     clearTimeout(timer); const n = now(); if (!links.length || !n) return; if (n.busy) return void (timer = setTimeout(send, 3000)); const days = times(n), key = n.trip + JSON.stringify([days, n.unsure]); if (key === sent) return;

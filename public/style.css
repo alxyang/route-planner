@@ -95,4 +95,12 @@ dialog h2{margin:0 0 14px}.stack{display:grid;grid-template-columns:repeat(2,min
 .stop>.grip{display:grid;place-items:center;width:56px;height:44px;padding:0;color:var(--soft);touch-action:none;cursor:grab}
 [data-row]>.stop{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.dragging,.dragging *{cursor:grabbing!important;-webkit-user-select:none;user-select:none}
 [data-row].lifted{position:relative;z-index:2;background:var(--bg);border-color:transparent;border-radius:4px;outline:2px solid var(--ink);outline-offset:4px;box-shadow:0 0 0 5px var(--bg),0 8px 26px 6px rgb(0 0 0/.35)}.lifted>.edit{display:none}
-@media(prefers-reduced-motion:no-preference){.dragging #list :is(.ride,h2,[data-row]:not(.lifted)){transition:transform .15s}}
+@media(prefers-reduced-motion:no-preference){.dragging #list :is(.ride,h2,h2>*,[data-row]:not(.lifted)){transition:transform .15s}}
+
+/* several shops at once, and Undo */
+.picked>.stop{background:var(--field);box-shadow:0 0 0 4px var(--field);border-radius:4px}.picked .n{background:var(--ink)!important;color:var(--bg)!important}
+.group h2 button{min-height:36px;padding:0 12px;font-size:14px;font-family:inherit;letter-spacing:0;margin-inline-start:auto;color:var(--ink)}
+.lifted[data-count]::after{content:attr(data-count);position:absolute;inset:-16px 10px auto auto;padding:2px 10px;border-radius:99px;background:var(--ink);color:var(--bg);font-size:13px;font-weight:700}
+#next .acts>.undo{flex:0 1 auto}
+[data-theme=label] .picked .n{background:none!important}[data-theme=label] .picked .n:not(.star)::before{background:var(--ink)!important;-webkit-mask-image:var(--full);mask-image:var(--full)}
+[data-theme=signs] .area h2 button{grid-area:2/3;align-self:end}.group h2 button{white-space:nowrap}

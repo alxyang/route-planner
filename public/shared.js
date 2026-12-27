@@ -29,7 +29,7 @@ const waits = w => w >= 1 ? `, then wait ${dur(w)} for opening` : '';
 function draw() {
   const D = T.days[day], l = D?.shops || [], next = l.find(s => !s.done); document.title = T.name; $('name').textContent = T.name;
   $('tabs').parentElement.hidden = T.days.length < 2; $('tabs').innerHTML = T.days.map((x, d) => `<button role="tab" id="tab-${d}" data-d="${d}" aria-selected="${d === day}">${esc(shortDay(x)).replace(/^(\S+) (\S+)$/, '<span>$1</span> <b>$2</b>')}</button>`).join('');
-  $('sum').innerHTML = !D ? 'This day is no longer in the plan.' : `<b>${esc(longDay(D))}</b><br>${D.off && !l.length ? 'Day off' : l.length ? `${l.length} ${l.length > 1 ? 'shops' : 'shop'}, ${hhmm(l[0].begin)}–${hhmm(l[l.length - 1].leave)}` : 'No shops planned yet.'}`;
+  $('sum').innerHTML = !D ? 'This day is no longer in the plan.' : `<b>${esc(longDay(D))}</b><br>${D.off && !l.length ? 'Day off' : l.length ? `${l.length} ${l.length > 1 ? 'shops' : 'shop'}, ${hhmm(Math.min(...l.map(s => s.begin)))}–${hhmm(Math.max(...l.map(s => s.leave)))}` : 'No shops planned yet.'}`;
   const open = new Set([...document.querySelectorAll('.hrs[open]')].map(x => x.dataset.k)); let i = 0; const lost = l.filter(s => s.lat == null).length;
   $('list').innerHTML = groups(l).map((g, w) => { const a = area(g), n = i + 1, first = a.split(' and ')[0], near = Look.local(first), head = a ? esc(a) : g.length > 1 ? `Shops ${n} to ${n + g.length - 1}` : 'Shop ' + n;
     return `<li class="group area a${w % 5}">${g[0].go === 'ride' ? `<p class="ride">${RIDE[T.mode] || 'Ride'} ${Math.round(g[0].min)} min${waits(g[0].wait)}</p>` : ''}<h2><b>${head}</b>${near ? `<i lang="zh-Hant">${near}</i>` : ''}<span>${g.length > 1 ? g.length + ' on foot' : ''}</span><em aria-hidden="true">${near || (a ? esc(first) : head)}</em></h2><ol>${g.map(s => { const k = i++;
@@ -58,7 +58,7 @@ function drawMap() {
   const f = day + ':' + on.map(x => x.s.lat + ',' + x.s.lng).sort().join(), fit = on.length && f !== frame; frame = f;
   map(on.map(({ s, i, at }) => { const [color, text, edge] = s === next ? look.next : s.done ? look.done : look.pin(walk[i]);
     return { at, n: i + 1, name: s.name, on: pick === i, top: s === next || pick === i, color, text, edge, face: look.face, sign: look.sign, click: () => { pick = i; draw(); $('shop-' + i)?.scrollIntoView({ block: phone.matches ? 'start' : 'center' }); } }; }),
-    on.slice(1).map((x, k) => ({ a: on[k].at, b: x.at, faint: x.s.done, ...look.leg(x.s.go === 'walk', walk[x.i]) })), fit ? { top: 40, left: 32, right: 32, bottom: 40 } : null);
+    [...on.filter(x => x.s.done), ...on.filter(x => !x.s.done)].map((x, k, run) => ({ a: run[k - 1]?.at, b: x.at, faint: x.s.done, ...look.leg(x.s.go === 'walk', walk[x.i]) })).slice(1), fit ? { top: 40, left: 32, right: 32, bottom: 40 } : null);
 }
 async function startMap(key) { try { map = await RouteMap({ box: $('map'), key }); frame = ''; drawMap(); } catch (e) { $('map').textContent = 'The map didn’t load. The plan is still here.'; } }
 Look.onchange(() => { map?.look?.(); if (T) draw(); });
