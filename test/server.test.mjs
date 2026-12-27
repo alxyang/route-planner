@@ -19,6 +19,11 @@ test('saves, refuses stale saves and bad plans, survives a restart', async () =>
   await s.stop(); const s2 = await start({}, s.data), kept = await fetch(s2.url + '/api/plan', { headers: { cookie: c.set.split(';')[0] } }); A.equal((await kept.json()).plan.stops[0].id, 'a'); await s2.stop();
   const s3 = await start({ APP_PASSWORD: 'another password' }, s.data); A.equal((await fetch(s3.url + '/api/plan', { headers: { cookie: c.set.split(';')[0] } })).status, 401, 'a new password signs everyone out'); await s3.stop();
 });
+test('a page from before an update can’t drop what it doesn’t know about', async t => {
+  const s = await start(); t.after(s.stop); const c = client(s.url); await c.login(); const p = (x, list = { id: 'L' }) => ({ ...plan('a'), stops: [{ id: 'a', ...x }], list }), put = async (base, plan) => { A.equal((await c('/api/plan', 'PUT', { base, plan })).status, 200); return (await c('/api/plan')).body.plan.stops[0]; };
+  await put(0, p({ lk: '9:1', star: true, note: 'x' })); A.deepEqual(await put(1, p({ note: 'x' })), { id: 'a', note: 'x', star: true, lk: '9:1' }); A.deepEqual(await put(2, p({ star: false, lk: false })), { id: 'a', star: false, lk: false }, 'switched off on purpose');
+  await put(3, p({ lk: '9:1' })); A.equal((await put(4, p({}, null))).lk, undefined, 'no longer following');
+});
 test('several trips: kept apart, found again after a restart, deleted without losing the file', async () => {
   const s = await start(), c = client(s.url); await c.login(); await c('/api/plan', 'PUT', { base: 0, plan: plan('a') });
   A.equal((await c('/api/plan?trip=taipei', 'PUT', { base: 0, plan: { ...plan('t'), name: 'Taipei' } })).body.rev, 1); A.equal((await c('/api/plan?trip=taipei', 'PUT', { base: 0, plan: plan('x') })).status, 409, 'an id in use is never overwritten');

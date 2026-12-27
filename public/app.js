@@ -23,8 +23,9 @@ const fresh = (name = 'My trip') => ({ v: 1, name, stops: [], days: [newDay(1)],
 // ---- your data and Google's. A shop's `own` holds what you typed or looked up elsewhere, and is all that gets saved.
 // apply() lays Google's position and hours over it for the day's date. Hours and pins you set yourself win.
 const OWN = ['lat', 'lng', 'pin', 'open', 'close', 'src'], KEEP = ['id', 'name', 'addr', 'q', 'gid', 'nog', 'dwell', 'day', 'opt', 'done', 'skip', 'area', 'note', 'out', 'lk', 'ownNote', 'star', 'rush', 'drop', 'stay'];
-const pack = () => ({ ...S, stops: S.stops.map(s => ({ ...Object.fromEntries(KEEP.filter(k => s[k] != null).map(k => [k, s[k]])), ...s.own })) });
-const unpack = p => ({ ...fresh(), ...p, stops: p.stops.map(s => ({ ...s, ...(s.out === 'You left this one out' ? { out: NOPE } : {}), own: Object.fromEntries(OWN.map(k => [k, s[k] ?? null])) })) }); // the old wording for a struck-out shop
+const FLAGS = ['star', 'rush', 'stay', 'ownNote'], LAID = ['shut', 'off', 'dayOff', 'on', 'own', 'more']; // flags are always written out, so the server can tell "off" from "this page doesn't know about it"; LAID is worked out here and never saved
+const pack = () => ({ ...S, stops: S.stops.map(s => ({ ...s.more, ...Object.fromEntries(KEEP.filter(k => s[k] != null).map(k => [k, s[k]])), ...Object.fromEntries(FLAGS.map(k => [k, !!s[k]])), lk: s.lk || false, ...s.own })) });
+const unpack = p => ({ ...fresh(), ...p, stops: p.stops.map(s => ({ ...s, ...(s.out === 'You left this one out' ? { out: NOPE } : {}), more: Object.fromEntries(Object.entries(s).filter(([k]) => ![...KEEP, ...OWN, ...LAID].includes(k))), own: Object.fromEntries(OWN.map(k => [k, s[k] ?? null])) })) }); // the old wording for a struck-out shop; `more`: anything a newer version of this app saved, passed back untouched
 const shortDay = iso => new Date(iso + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' });
 const dayName = d => S.days[d].date ? shortDay(S.days[d].date) : S.days[d].name;
 const longDay = iso => new Date(iso + 'T12:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
@@ -195,10 +196,13 @@ function change(fn, how = 'auto', may) {
 }
 
 // ---- saving: on the server, with a copy in this browser for when there's no signal
+let app = '', stale = false; // which version of this page the server has now, and whether that's still the one running here
+// A page left open for days would keep saving with old code, so it reloads when you come back to it, once nothing is unsaved or half typed
+function renew() { if (!stale || dirty || writing || asking || busy || document.querySelector('dialog[open]') || document.activeElement?.closest?.('.edit')) return false; try { sessionStorage.setItem(KEY + '-day', trip + ':' + day); } catch (e) { } location.reload(); return true; }
 class ApiError extends Error { constructor(status, code, body) { super(code); Object.assign(this, { status, code, body }); } }
 async function api(path, method = 'GET', body) {
   let r; try { r = await fetch('api/' + path, { method, headers: { 'X-Planner': '1', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(60000) }); } catch (e) { throw new ApiError(0, 'offline'); }
-  const j = await r.json().catch(() => ({})); if (!r.ok) throw new ApiError(r.status, j.error || 'conflict', j); return j;
+  const j = await r.json().catch(() => ({})), v = r.headers.get('X-App'); if (v) { app ||= v; stale = v !== app; } if (!r.ok) throw new ApiError(r.status, j.error || 'conflict', j); return j;
 }
 const keepLocal = () => { try { localStorage.setItem(lk(), JSON.stringify({ rev, dirty, plan: pack() })); } catch (e) { } };
 let timer, writing = null, asking = false;
@@ -219,7 +223,7 @@ function conflict(j) { asking = true; const end = f => () => { asking = false; s
 async function refresh() { // coming back to the page: pick up what another device saved
   if (document.hidden || writing || asking || $('login').open) return;
   if (dirty) return push();
-  try { const j = await api('plan?trip=' + trip); left = j.left; trips = j.trips; if (j.trip !== trip) return go(j.trip); if (j.rev !== rev && !dirty && !document.activeElement?.closest?.('.edit,dialog')) take(j); checkList(); } catch (e) { if (e.status === 401) login(); }
+  try { const j = await api('plan?trip=' + trip); left = j.left; trips = j.trips; if (renew()) return; if (j.trip !== trip) return go(j.trip); if (j.rev !== rev && !dirty && !document.activeElement?.closest?.('.edit,dialog')) take(j); checkList(); } catch (e) { if (e.status === 401) login(); }
 }
 function login() { if (!$('login').open) $('login').showModal(); }
 
@@ -475,13 +479,20 @@ function news() {
   const now = new Map(seen.places.map(p => [p.key, p])), added = [...now.values()].filter(p => !(p.key in S.list.known)), gone = seen.whole ? S.stops.filter(s => s.lk && !now.has(s.lk)) : [];
   return added.length || gone.length ? { added, gone } : null;
 }
+const sameShop = p => { const a = norm(p.name); return S.stops.find(x => !x.lk && (norm(x.name) === a || placed(x) && Route.metres(x, p) < 150 && norm(x.name) && (a.includes(norm(x.name)) || norm(x.name).includes(a)))); };
+// Shops that lost their tie to the list (an older copy of this page, left open, could drop it) get it back, along with their notes
+function retie(v) {
+  const tied = new Set(S.stops.map(s => s.lk)); let n = 0;
+  for (const p of v.places) { if (tied.has(p.key) || !(p.key in S.list.known)) continue; const s = sameShop(p); if (!s) continue; s.lk = p.key; n++; if (!s.ownNote && (!s.note || s.note === S.list.known[p.key])) s.note = p.note || null; }
+  return n;
+}
 async function checkList(fresh) {
   if (!S?.list || checking || !$('changes') || $('changes').open) return; const mine = trip, id = S.list.id; checking = true; drawFollow();
   try {
     const v = await api('list', 'POST', { id, fresh }); if (mine !== trip || S?.list?.id !== id) return; seen = { ...v, at: new Date() };
     // notes changed on Google Maps carry over by themselves, unless you wrote your own here
-    const turned = v.places.filter(p => p.key in S.list.known && S.list.known[p.key] !== p.note);
-    if (turned.length || S.list.name !== v.name) { S.list = { ...S.list, name: v.name, known: { ...S.list.known, ...Object.fromEntries(turned.map(p => [p.key, p.note])) } };
+    const tied = retie(v), turned = v.places.filter(p => p.key in S.list.known && S.list.known[p.key] !== p.note);
+    if (tied || turned.length || S.list.name !== v.name) { S.list = { ...S.list, name: v.name, known: { ...S.list.known, ...Object.fromEntries(turned.map(p => [p.key, p.note])) } };
       turned.forEach(p => { const s = S.stops.find(x => x.lk === p.key); if (s && !s.ownNote) s.note = p.note || null; }); save(); redraw(); }
   } catch (e) { if (mine === trip) { if (e.status === 401) login(); else seen = { ...(seen?.id === id ? seen : { id, places: [], whole: false, none: true }), error: LISTWHY[e.code] || LISTWHY.list_unreachable, code: e.code }; } }
   finally { checking = false; drawFollow(); }
@@ -499,7 +510,7 @@ async function follow(link) { // returns what went wrong, or nothing
   if (mine !== trip) return; if (!v.places.length) return 'That list has no places in it yet.';
   change(() => { // shops already here that are on the list are matched up, not added twice
     S.list = { id: v.id, name: v.name, known: {} }; S.stops.forEach(s => s.lk = null);
-    for (const p of v.places) { const a = norm(p.name), s = S.stops.find(x => !x.lk && (norm(x.name) === a || placed(x) && Route.metres(x, p) < 150 && (a.includes(norm(x.name)) || norm(x.name).includes(a)) && norm(x.name))); if (s) { s.lk = p.key; S.list.known[p.key] = p.note; if (!s.note && p.note) s.note = p.note; } }
+    for (const p of v.places) { const s = sameShop(p); if (s) { s.lk = p.key; S.list.known[p.key] = p.note; if (!s.note && p.note) s.note = p.note; } }
     if (S.name === 'My trip' && !S.stops.length) S.name = v.name.slice(0, 60);
   }, 'keep');
   seen = { ...v, at: new Date() }; draw(); document.querySelectorAll('dialog[open]').forEach(d => d.close()); if (news()) review(); else say('Following your list. It matches this trip already.');
@@ -648,7 +659,7 @@ function wire() {
   $('listbar').onclick = $('listbox').onclick = e => { const id = e.target.id; if (id === 'b-news' || id === 'b-news2') review(); if (id === 'b-check') checkList(true); if (id === 'b-unfollow' || id === 'b-stoplist') change(() => { S.list = null; S.stops.forEach(s => s.lk = null); }, 'keep'); };
   $('listbox').addEventListener('submit', async e => { e.preventDefault(); const v = $('f-link').value.trim(); if (!v) return; $('f-msg').textContent = 'Reading the list…'; const bad = await follow(v); if (bad && $('f-msg')) $('f-msg').textContent = bad; });
   $('ch').onsubmit = e => { e.preventDefault(); applyNews(); };
-  setInterval(() => { if (!document.hidden) checkList(); }, 10 * 60e3); setInterval(() => { if (!document.hidden && S && plans?.length) drawSlow(); }, 60e3);
+  setInterval(async () => { if (document.hidden) return; await checkList(); renew(); }, 10 * 60e3); setInterval(() => { if (!document.hidden && S && plans?.length) drawSlow(); }, 60e3);
   $('imp').onsubmit = async e => { e.preventDefault(); const only = /^(https:\/\/(?:maps\.app\.goo\.gl|www\.google\.com)\/\S+)$/.exec($('txt').value.trim())?.[1];
     if (only && !Route.coords(only)) { $('imp-msg').textContent = 'Reading the list…'; const bad = await follow(only); if (!bad) { $('txt').value = ''; return; } if (bad !== LISTWHY.not_a_list) return $('imp-msg').textContent = bad; }
     if (bring($('txt').value, e.submitter?.value || 'replace')) { $('txt').value = ''; $('dlg').close(); } else $('imp-msg').textContent = 'No shops found. Put one per line, or paste Google Maps links.'; };
@@ -728,6 +739,7 @@ async function load() {
   if (here && (!j || here.dirty)) { S = unpack(here.plan); rev = here.rev; dirty = here.dirty; }
   else { S = valid(j.plan) ? unpack(j.plan) : fresh(); rev = j.rev; dirty = false; }
   day = Math.max(0, S.days.findIndex(d => d.date === today())); frame = '';
+  try { const [t, d] = (sessionStorage.getItem(KEY + '-day') || '').split(':'); sessionStorage.removeItem(KEY + '-day'); if (t === trip && S.days[+d]) day = +d; } catch (e) { }
   $('about').textContent = (google ? 'Hours and pins come from Google Maps. ' : '') + 'Travel times are estimates, not live traffic or timetables. Your trips are saved on this app’s server.';
   apply(); if (!wired) wire(); draw(); keepLocal();
   if (!j) say('No connection. Showing the copy on this device.'); else if (dirty) { if (j.rev === rev) push(); else conflict(j); }

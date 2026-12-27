@@ -108,6 +108,7 @@ async function readList(id, fresh) {
 const PUB = new URL('./public/', import.meta.url);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const files = new Map(['index.html', 'app.js', 'solver.js', 'style.css', 'icon.png', 'manifest.webmanifest'].map(f => ['/' + f, { body: readFileSync(new URL(f, PUB)), type: TYPES[extname(f)] }])); files.set('/', files.get('/index.html'));
+const VERSION = createHash('sha256').update(Buffer.concat([...files.values()].map(f => f.body))).digest('hex').slice(0, 12); // sent with every answer, so a page from before an update knows to reload
 const G = 'https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.googleusercontent.com';
 const CSP = GOOGLE
   ? `default-src 'self'; script-src 'self' 'unsafe-eval' blob: ${G}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: ${G}; connect-src 'self' data: blob: ${G} https://router.project-osrm.org https://nominatim.openstreetmap.org; frame-src https://*.google.com; worker-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`
@@ -138,6 +139,9 @@ async function route(req, path, query, send) {
     if (plan?.v !== 1 || !Array.isArray(plan.stops) || plan.stops.length > 1000 || !Array.isArray(plan.days) || !plan.days.length) throw fail(400, 'bad_plan');
     if (base !== saved.rev) return send(409, saved); // another device saved first: the page asks which to keep
     if (!trips.has(id) && trips.size >= 100) throw fail(400, 'too_many_trips');
+    // A page from before one of these fields existed leaves it out entirely (a current one always writes it), so what was saved stands
+    const old = new Map((saved.plan?.stops || []).map(s => [s.id, s])), sameList = plan.list && plan.list.id === saved.plan?.list?.id;
+    for (const s of plan.stops) { const o = old.get(s?.id); if (o) for (const k of ['star', 'rush', 'stay', 'ownNote', ...(sameList ? ['lk'] : [])]) if (!(k in s) && o[k]) s[k] = o[k]; }
     const next = { rev: saved.rev + 1, at: Date.now(), plan }; write(fileOf(id), next); trips.set(id, next); return send(200, { rev: next.rev });
   }
   if (is('DELETE', '/api/plan')) { // out of the list, but the file stays on the volume in case it was a mistake
@@ -165,7 +169,7 @@ async function route(req, path, query, send) {
   throw fail(404, 'not_found');
 }
 createServer((req, res) => {
-  const send = (status, body, head = {}) => { const raw = Buffer.isBuffer(body); res.writeHead(status, { ...HEAD, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...head }); res.end(req.method === 'HEAD' ? '' : raw ? body : JSON.stringify(body)); };
+  const send = (status, body, head = {}) => { const raw = Buffer.isBuffer(body); res.writeHead(status, { ...HEAD, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-App': VERSION, ...head }); res.end(req.method === 'HEAD' ? '' : raw ? body : JSON.stringify(body)); };
   route(req, req.url.split('?')[0], new URLSearchParams(req.url.split('?')[1]), send).catch(e => { if (!e.status) console.error(e); if (!res.headersSent) send(e.status || 500, { error: e.code && e.status ? e.code : 'server_error' }); });
 }).listen(Number(env.PORT || 3000), () => console.log(`Route planner on port ${env.PORT || 3000}. Google hours: ${GOOGLE ? `on, up to ${CAP} lookups a month` : PLACES || MAPS ? 'off, both Google keys are needed' : 'off'}.`));
 process.on('SIGTERM', () => process.exit(0));
