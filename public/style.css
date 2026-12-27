@@ -34,11 +34,11 @@ main{background:var(--bg);min-height:calc(100vh - var(--mh));padding:0 var(--sid
 #grab{display:grid;place-items:center;width:100%;min-height:28px;padding:0;border:0;background:none}#grab::before{content:"";width:44px;height:5px;border-radius:9px;background:var(--line)}
 .tabs{display:flex;gap:22px;overflow-x:auto;scrollbar-width:none}
 .tabs button{flex:none;border:0;border-radius:0;padding:4px 0;background:none;font-size:20px;font-weight:700;color:var(--soft);border-bottom:3px solid transparent}.tabs [aria-selected=true]{color:var(--ink);border-color:var(--ink)}
-.edge2{margin-inline-start:auto;display:flex;gap:16px;flex:none;position:sticky;inset-inline-end:0;background:var(--bg);padding-inline-start:12px}.edge2 button{font-weight:600;font-size:15px;color:var(--ink)}
+#tools{display:flex;gap:8px;margin:8px 0 4px}#tools button{flex:1;font-size:15px}
 #btn-day{width:100%;justify-content:space-between;gap:12px;text-align:start;border:0;background:var(--field);padding:12px 14px;margin:8px 0 4px;font-weight:400}.edge{font-weight:600;text-decoration:underline;text-underline-offset:3px}
 #msg{background:var(--field);border:1px solid var(--line);padding:12px 14px;border-radius:10px;margin:10px 0}#msg button{margin:8px 6px 0 0}
 #listbar:not(:empty),#when:not(:empty){display:flex;align-items:center;gap:12px;background:var(--ink);color:var(--bg);border-radius:10px;padding:10px 10px 10px 14px;margin:8px 0 0}#listbar span,#when span{flex:1;font-size:15px}#listbar button,#when button{background:var(--bg);color:var(--ink);border:0;flex:none}
-#listbox{margin-bottom:26px;display:grid;gap:10px}#listbox p{margin:0}#ch h3,#pl h3{font-size:15px;margin:18px 0 2px}#ch .check{padding:8px 0;border-bottom:1px solid var(--line)}#ch .check b{display:block;font-weight:600;overflow-wrap:anywhere}#p-days li{display:grid;grid-template-columns:28px minmax(0,1fr) 104px 104px;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}#p-days input[type=time]{padding:6px}#p-days input::-webkit-calendar-picker-indicator{display:none}#p-days label{color:var(--ink);font-size:15px;font-weight:600}
+#listbox{margin-bottom:26px;display:grid;gap:10px}#listbox p{margin:0}#ch h3,#pl h3{font-size:15px;margin:18px 0 2px}#ch .check{padding:8px 0;border-bottom:1px solid var(--line)}#ch .check b{display:block;font-weight:600;overflow-wrap:anywhere}#p-days li{display:grid;grid-template-columns:28px 72px minmax(0,1fr) auto;gap:8px 10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}#p-days .times{grid-column:2/-1;display:flex;gap:10px;align-items:center;font-size:14px;color:var(--soft)}#p-days .times input{flex:1}#p-days button{border:0;padding:8px 0;font-size:14px;background:none;text-decoration:underline;text-underline-offset:3px}#p-add{margin-top:12px;width:100%}#p-days input::-webkit-calendar-picker-indicator{display:none}#p-days label{color:var(--ink);font-size:15px;font-weight:600}
 #goog:not(:empty),#again:not(:empty){margin:10px 0;font-size:14px;color:var(--soft);display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}#goog button,#again button{color:var(--ink)}
 ol,ul{list-style:none;margin:0;padding:0}
 .group h2{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:22px 0 6px}.group h2 span{font-size:14px;font-weight:400;color:var(--soft);letter-spacing:0}
@@ -58,6 +58,8 @@ ol,ul{list-style:none;margin:0;padding:0}
 .edit{margin:2px 0 14px;padding:14px;background:var(--field);border-radius:12px;display:grid;gap:12px}.edit p{margin:0}.edit input:not([type=checkbox]){background:var(--bg)}
 #lost:not(:empty){border:2px solid var(--hot);border-radius:12px;padding:12px 14px;margin:12px 0}#lost p{margin:0 0 8px}
 #maps:not(:empty){margin-top:34px}#maps h2{font-size:18px;margin-bottom:10px}
+.moved{width:100%;border:0;border-radius:0;background:none;padding:10px 0 10px 46px;display:block;text-align:start}.moved .nm{color:var(--soft)}
+.tabs #b-add{margin-inline-start:auto;min-width:44px;font-weight:400;font-size:26px;color:var(--ink)}
 .empty{padding:28px 0}
 #next{position:fixed;inset:auto 0 0;z-index:4;background:var(--bg);border-top:1px solid var(--line);padding:8px var(--side) calc(10px + env(safe-area-inset-bottom,0px));display:grid;gap:8px}
 .who{display:flex;gap:12px;align-items:center;justify-content:flex-start;text-align:start;border:0;padding:0;width:100%;background:none;font-weight:400;min-height:50px}.who>span:last-child{flex:1}.who b{display:block;font-size:17px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -80,3 +82,4 @@ dialog h2{margin:0 0 14px}.stack{display:grid;grid-template-columns:repeat(2,min
   dialog{margin:auto;border:1px solid var(--line);border-radius:16px;padding:24px}
 }
 @media(prefers-reduced-motion:no-preference){dialog[open]{animation:up .18s ease-out}@keyframes up{from{transform:translateY(16px)}}}
+#pl .end,#ch .end{position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom,0px));background:var(--bg);padding:12px 0 calc(18px + env(safe-area-inset-bottom,0px));margin:8px 0 calc(-18px - env(safe-area-inset-bottom,0px));z-index:1}@media(min-width:761px){#pl .end,#ch .end{bottom:-24px;padding-bottom:24px;margin-bottom:-24px}}

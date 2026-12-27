@@ -15,6 +15,7 @@
     <div id="listbar" role="status"></div>
     <div id="when"></div>
     <button id="btn-day" aria-haspopup="dialog"></button>
+    <div id="tools"></div>
     <p id="msg" role="status" hidden></p>
     <div id="goog"></div>
     <div id="again"></div>
@@ -25,7 +26,7 @@
   </main>
   <div id="next" hidden></div>
 </div>
-<dialog id="dayd" aria-labelledby="day-h"><h2 id="day-h">Day</h2><div id="bar" class="grid"></div><div class="acts end"><button class="main" data-close>Done</button></div></dialog>
+<dialog id="dayd" aria-labelledby="day-h"><h2 id="day-h">Day</h2><div id="bar" class="grid"></div><p class="sub warn" id="d-msg" role="alert"></p><div class="acts end"><button class="main" data-close>Done</button></div></dialog>
 <dialog id="menu" aria-label="Menu"><div class="stack"><button id="btn-import">Paste a list</button><button id="btn-copy">Copy plan</button><button id="btn-undo" disabled>Undo last change</button><button id="btn-file">Save a copy</button></div>
   <h2>Google Maps list</h2><div id="listbox"></div>
   <h2>Getting around</h2><div class="grid" id="settings">
@@ -40,7 +41,7 @@
 <dialog id="plan" aria-labelledby="pl-h"><form id="pl"><h2 id="pl-h">When are you there?</h2>
   <div class="grid"><label for="p-date">First day<input type="date" id="p-date"></label><label for="p-n">How many days<input type="number" id="p-n" min="1" max="21" inputmode="numeric" required></label>
     <label for="p-from">Free from<input type="time" id="p-from" required></label><label for="p-to">Until<input type="time" id="p-to" required></label></div>
-  <h3>Change a day</h3><ul id="p-days"></ul><p class="sub warn" id="p-msg" role="alert"></p><p class="note">Shops are shared out over your free days, away from days they’re closed. This can move shops you’ve arranged yourself; Undo is in the menu.</p>
+  <h3>Your days</h3><ul id="p-days"></ul><button type="button" id="p-add">Add a day</button><p class="sub warn" id="p-msg" role="alert"></p><p class="note">Shops are shared out over your free days, away from days they’re closed. This can move shops you’ve arranged yourself; Undo is in the menu.</p>
   <div class="acts end"><button type="button" data-close>Not now</button><button type="submit" class="main">Plan my days</button></div></form></dialog>
 <dialog id="trips" aria-label="Trips"><h2>Trips</h2><ul id="trip-list"></ul>
   <form id="trip-new" class="inline"><label for="new-name">New trip<input id="new-name" maxlength="60" placeholder="City or name" autocomplete="off"></label><button type="submit">Create</button></form>
