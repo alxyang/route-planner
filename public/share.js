@@ -1,5 +1,5 @@
 // The Share dialog, and keeping shared links up to date. Used by app.js, which passes in what it needs.
-function Sharing({ $, esc, api, hhmm, longDay, count, now, safe }) {
+function Sharing({ $, esc, api, hhmm, longDay, count, now, safe, hoursFor }) {
   let links = [], all = false, notes = false, sent = '', timer, msg = '', busy = false;
   const base = location.origin + '/s/', urlOf = l => base + l.token + (Look.id === 'minimal' ? '' : '?look=' + Look.id), nameOf = D => D.date ? longDay(D.date) : D.name;
   const isDay = (l, n, d = n.day) => !!l.day && (l.day.date ? n.days.findIndex(D => D.date === l.day.date) === d : l.day.i === d);
@@ -9,8 +9,8 @@ function Sharing({ $, esc, api, hhmm, longDay, count, now, safe }) {
   const times = n => n.plans.map(p => p.rows.map(r => ({ id: r.stop.id, begin: r.begin, leave: r.leave, go: r.leg?.mode || null, min: r.leg?.min ?? null, wait: r.begin - r.arrive })));
 
   async function send() { // after a save, or when times change without one (Google's hours or road times came in)
-    clearTimeout(timer); const n = now(); if (!links.length || !n) return; if (n.busy) return void (timer = setTimeout(send, 3000)); const days = times(n), key = n.trip + JSON.stringify(days); if (key === sent) return;
-    sent = key; try { await api('shares/times?trip=' + n.trip, 'PUT', { rev: n.rev, days }); } catch (e) { if (sent === key) sent = ''; }
+    clearTimeout(timer); const n = now(); if (!links.length || !n) return; if (n.busy) return void (timer = setTimeout(send, 3000)); const days = times(n), key = n.trip + JSON.stringify([days, n.unsure]); if (key === sent) return;
+    sent = key; try { await api('shares/times?trip=' + n.trip, 'PUT', { rev: n.rev, days, unsure: n.unsure }); } catch (e) { if (sent === key) sent = ''; }
   }
   const soon = () => { if (!links.length) return; clearTimeout(timer); timer = setTimeout(send, 800); };
 
@@ -39,8 +39,8 @@ function Sharing({ $, esc, api, hhmm, longDay, count, now, safe }) {
   async function make() {
     if (busy) return; const trip = now().trip, day = scope(now()); busy = true; msg = ''; draw();
     try {
-      if (!await safe()) { msg = 'Your last changes aren’t saved to the server yet. Try again when you have a connection.'; return; }
-      const n = now(); if (n.trip !== trip) return; const days = times(n), r = await api('shares?trip=' + trip, 'POST', { rev: n.rev, days, day, notes }); links = r.shares; sent = trip + JSON.stringify(days);
+      if (!await safe(day ? now().day : null)) { msg = 'Your last changes aren’t saved to the server yet. Try again when you have a connection.'; return; }
+      const n = now(); if (n.trip !== trip) return; const days = times(n), r = await api('shares?trip=' + trip, 'POST', { rev: n.rev, days, unsure: n.unsure, day, notes }); links = r.shares; sent = trip + JSON.stringify([days, n.unsure]);
     } catch (e) { msg = why(e); } finally { busy = false; draw(); }
   }
   const copy = async (t, ok) => { try { await navigator.clipboard.writeText(t); tell(ok); return true; } catch (e) { return false; } };
@@ -49,7 +49,7 @@ function Sharing({ $, esc, api, hhmm, longDay, count, now, safe }) {
     return [n.name, ...use.map(d => `${n.days.length > 1 || n.days[d].date ? nameOf(n.days[d]) + '\n' : ''}${n.plans[d].rows.map(r => `${r.stop.done ? 'Done ' : hhmm(r.begin)} ${r.stop.name}${on && r.stop.note ? ` (${r.stop.note})` : ''}`).join('\n') || 'No shops yet'}`)].join('\n\n');
   }
   async function copyText() {
-    const n = now(), t = text(n); if (await copy(t, `Copied ${count(t.split('\n').length, 'lines')}. Paste it into a chat.`)) return; const o = $('sh-out'); o.hidden = false; o.value = t; o.select(); tell('Copying was blocked. Copy the text below.');
+    await hoursFor(scope(now()) ? now().day : null); const n = now(), t = text(n); if (await copy(t, `Copied ${count(t.split('\n').length, 'lines')}. Paste it into a chat.`)) return; const o = $('sh-out'); o.hidden = false; o.value = t; o.select(); tell('Copying was blocked. Copy the text below.');
   }
   $('share').addEventListener('change', async e => { if (e.target.id !== 'sh-notes') return; const on = e.target.checked, l = current(now()); if (l) await ask('PUT', { token: l.token, notes: on }); else notes = on; });
   $('share').addEventListener('click', async e => {

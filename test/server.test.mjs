@@ -66,6 +66,9 @@ test('share links: open without the password, hold only what the page shows, and
   // it follows the plan: a shop left out goes at once, new times come with the owner's page, old ones are refused
   await c('/api/plan', 'PUT', { base: 1, plan: { ...p, days: [day('Day 1', '2030-01-10'), day('Day 2', '2030-01-11')], stops: p.stops.map(x => x.id === 'a' ? { ...x, out: 'Not going' } : x) } }); A.deepEqual((await at(two.token)).body.days.map(d => [d.name, d.shops.length]), [['Day 1', 0]], 'the link follows its date');
   A.equal((await c('/api/shares/times', 'PUT', { rev: 1, days })).status, 409); A.equal((await c('/api/shares/times', 'PUT', { rev: 2, days: [[], [row('d', 700)]] })).status, 200); A.deepEqual((await at(all.token)).body.days[1].shops.map(x => [x.name, x.begin]), [['Shop d', 700]]); for (const bad of [null, [[]], [[], [{ id: 'd', begin: 'x' }]]]) A.equal((await c('/api/shares/times', 'PUT', { rev: 2, days: bad })).status, 400);
+  // a day the owner's page hasn't looked up comes with guesses: the times it sent when it knew stay, unless there are shops they don't cover
+  const send = (l, unsure) => c('/api/shares/times', 'PUT', { rev: 2, days: [[], l], unsure }), begins = async () => (await at(all.token)).body.days[1].shops.map(x => [x.name, x.begin]);
+  await send([row('d', 780)], [1]); A.deepEqual(await begins(), [['Shop d', 700]]); await send([row('c', 780), row('d', 800)], [1]); A.deepEqual(await begins(), [['Shop c', 780], ['Shop d', 800]]); await send([row('d', 700)], []); A.deepEqual(await begins(), [['Shop d', 700]]);
   // nothing can be written through a link
   for (const m of ['POST', 'PUT', 'DELETE']) for (const x of ['', '/plan']) A.equal((await out(`/s/${all.token}${x}`, m, m === 'POST' ? {} : undefined)).status, 404); A.equal((await out('/api/plan')).status, 401);
   // off, unknown and mistyped links can't be told apart
@@ -104,4 +107,13 @@ test('shared lists: only Google links, news read as it is, odd answers never loo
   const s2 = await start(g.lists); t.after(s2.stop); const d = client(s2.url); await d.login(); const ask = () => d('/api/list', 'POST', { id: LIST });
   for (const [set, code] of [[{ gone: true }, 'list_gone'], [{ gone: false, raw: '<html>sign in</html>' }, 'list_unreadable'], [{ raw: ")]}'\n[[1]]" }, 'list_unreadable']]) { Object.assign(g.list, set); A.equal((await ask()).body.error, code); }
   Object.assign(g.list, { raw: '', missing: 3 }); A.equal((await ask()).body.whole, false, 'a part of a list is never taken for the whole');
+});
+
+test('hours are looked up again only when asked, and not twice in ten minutes', async t => {
+  const g = await fakeGoogle({ gid_a: { match: 'a', name: 'A', address: 'A', lat: 1, lng: 2, periods: everyDay(9, 18) } }), at = dir() + '/clock'; t.after(g.stop); writeFileSync(at, '0');
+  const clock = `import{readFileSync as r}from'node:fs';const n=Date.now;Date.now=()=>n()+Number(r('${at}','utf8'))*6e4`; // minutes added to the server's clock
+  const s = await start({ ...g.env, GOOGLE_MONTHLY_LOOKUPS: '2', NODE_OPTIONS: `--import="data:text/javascript,${encodeURIComponent(clock)}"` }); t.after(s.stop); const c = client(s.url); await c.login();
+  const ask = async (minutes, fresh) => { writeFileSync(at, String(minutes)); const { body } = await c('/api/places/details', 'POST', { ids: ['gid_a'], fresh }); return [g.calls.details, body.places.length, body.error, body.left]; };
+  A.deepEqual(await ask(0), [1, 1, null, 1]); A.deepEqual(await ask(9, true), [1, 1, null, 1], 'just checked'); A.deepEqual(await ask(60), [1, 1, null, 1], 'remembered for the day'); A.deepEqual(await ask(60, true), [2, 1, null, 0], 'asked again');
+  A.deepEqual(await ask(90, true), [2, 0, 'cap', 0], 'none left'); A.deepEqual(await ask(90), [2, 1, null, 0], 'and what was known is still there');
 });

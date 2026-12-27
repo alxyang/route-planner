@@ -11,7 +11,7 @@ const PASSWORD = env.APP_PASSWORD || '';
 const DATA = env.DATA_DIR || env.RAILWAY_VOLUME_MOUNT_PATH || './data';
 const PLACES = env.GOOGLE_PLACES_KEY || '', MAPS = env.GOOGLE_MAPS_BROWSER_KEY || '';
 const GOOGLE = !!(PLACES && MAPS); // Google's place data may only be shown on Google's map, so it takes both keys
-const CAP = Number(env.GOOGLE_MONTHLY_LOOKUPS ?? 900);
+const CAP = Number(env.GOOGLE_MONTHLY_LOOKUPS ?? 1200);
 const API = env.GOOGLE_PLACES_BASE || 'https://places.googleapis.com/v1';
 const SECURE = env.COOKIE_SECURE ? env.COOKIE_SECURE !== 'false' : !!env.RAILWAY_ENVIRONMENT_NAME;
 
@@ -81,11 +81,11 @@ function everyHour(reg, cur, dates) {
 }
 const FIELDS = 'id,displayName,formattedAddress,location,regularOpeningHours.periods,currentOpeningHours.periods,utcOffsetMinutes,businessStatus,googleMapsUri,websiteUri';
 const asking = new Map(), insta = finder({ read, write, base: env.SITES_BASE });
-async function details(id, shared) {
-  const c = cache.get(id); if (c && c.at > Date.now() - DAY) return c.v; cache.delete(id); if (asking.has(id)) return asking.get(id); // two askers share one lookup
+async function details(id, shared, fresh) { // `fresh`: you tapped Refresh hours, so only an answer from the last ten minutes will do
+  const c = cache.get(id); if (c && c.at > Date.now() - (fresh ? 6e5 : DAY)) return c.v; if (!fresh) cache.delete(id); if (asking.has(id)) return asking.get(id); // two askers share one lookup
   const p = (async () => {
     spend(shared); const d = await google('/places/' + encodeURIComponent(id), FIELDS), site = webUrl(d.websiteUri || ''), own = isInsta(site);
-    const v = { id, name: d.displayName?.text || '', address: d.formattedAddress || '', lat: d.location?.latitude ?? null, lng: d.location?.longitude ?? null, status: d.businessStatus || '', url: d.googleMapsUri || '', web: own ? '' : site, insta: own ? handleIn(site) : '', ...hours(d) };
+    const v = { id, at: Date.now(), name: d.displayName?.text || '', address: d.formattedAddress || '', lat: d.location?.latitude ?? null, lng: d.location?.longitude ?? null, status: d.businessStatus || '', url: d.googleMapsUri || '', web: own ? '' : site, insta: own ? handleIn(site) : '', ...hours(d) };
     cache.set(id, { at: Date.now(), v }); return v;
   })().finally(() => asking.delete(id)); asking.set(id, p); return p;
 }
@@ -201,9 +201,9 @@ async function route(req, path, query, send) {
     return send(200, { place: id ? withInsta(await details(id)) : null, left: left() });
   }
   if (is('POST', '/api/places/details')) {
-    const { ids } = await json(req); if (!Array.isArray(ids) || ids.length > 100 || ids.some(x => typeof x !== 'string' || !/^[\w-]{5,300}$/.test(x))) throw fail(400, 'bad_ids');
+    const { ids, fresh } = await json(req); if (!Array.isArray(ids) || ids.length > 100 || ids.some(x => typeof x !== 'string' || !/^[\w-]{5,300}$/.test(x))) throw fail(400, 'bad_ids');
     const todo = [...new Set(ids)], places = []; let error = null;
-    await Promise.all(Array.from({ length: 5 }, async () => { for (let id; !(error && error !== 'gone') && (id = todo.shift());) try { places.push(withInsta(await details(id))); } catch (e) { if (!e.code) throw e; if (e.code !== 'gone') error = e.code; } }));
+    await Promise.all(Array.from({ length: 5 }, async () => { for (let id; !(error && error !== 'gone') && (id = todo.shift());) try { places.push(withInsta(await details(id, false, fresh === true))); } catch (e) { if (!e.code) throw e; if (e.code !== 'gone') error = e.code; } }));
     return send(200, { places, error, left: left() });
   }
   if (is('POST', '/api/places/insta')) { // looks at the shops' own websites; apart from the hours, so those never wait for it

@@ -15,12 +15,14 @@ export function shares({ read, write, trips, fail, facts, webUrl, mapsKey }) {
   const dayOf = (plan, d) => d.date ? plan.days.findIndex(D => D.date === d.date) : plan.days[d.i] ? d.i : -1;
   const drop = token => { byHash.delete(hash(token)); const { trip } = kept.links[token]; delete kept.links[token]; if (!mine(trip).length) delete kept.times[trip]; };
 
-  function setTimes(trip, { rev, days }) { // what the owner's page shows: which shop when, and how to get there. Never Google's hours or positions.
+  function setTimes(trip, { rev, days, unsure }) { // what the owner's page shows: which shop when, and how to get there. Never Google's hours or positions.
     const t = trips.get(trip); if (!t || t.rev !== rev) throw fail(409, 'old_times');
     if (!Array.isArray(days) || days.length !== t.plan.days.length) throw fail(400, 'bad_times');
     const known = new Set(t.plan.stops.map(s => s.id));
     const clean = days.map(l => { if (!Array.isArray(l) || l.length > 1000) throw fail(400, 'bad_times');
       return l.filter(r => known.has(r?.id)).map(r => { const v = { id: r.id, begin: num(r.begin), leave: num(r.leave), go: r.go === 'walk' || r.go === 'ride' ? r.go : null, min: num(r.min), wait: num(r.wait) }; if (v.begin == null || v.leave == null) throw fail(400, 'bad_times'); return v; }); });
+    // a day your page hasn't looked up since it was opened comes with guesses: the times it sent when it knew stay, as long as they cover its shops
+    if (Array.isArray(unsure)) clean.forEach((l, d) => { const had = kept.times[trip]?.[d]; if (unsure.includes(d) && had?.length && l.every(r => had.some(x => x.id === r.id))) clean[d] = had; });
     const same = JSON.stringify(kept.times[trip]) === JSON.stringify(clean); kept.times[trip] = clean; return !same;
   }
 
