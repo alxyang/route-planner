@@ -56,7 +56,7 @@
   // `fixed` one); opt.balance also shares them out by how long each day is, instead of filling as few days as possible.
   // A `star` stop goes earlier when that's nearly free: an hour's wait is worth 3 minutes of travel, a day 10. With `rush` it goes early
   // even when that means crossing town (a minute per minute, two hours per day). Missing either costs triple.
-  // Leaving a neighbourhood and coming back later counts as BACK minutes lost, so it only happens when it saves more than that or a shop would close.
+  // Leaving a neighbourhood and coming back later counts as BACK minutes lost, so it only happens when it saves more than that or a shop would close. Coming back from a `rush` stop is free: you asked for that trip.
   // Simulated annealing over moves, reversals and swaps; closing times cost far more than travel.
   const BACK = 45;
   function solve(days, set, roads, opt = {}) {
@@ -64,13 +64,13 @@
     days.forEach(d => { if (d.from) all.push(d.from.stop); });
     const n = all.length, at = new Map(); all.forEach((s, i) => { if (!at.has(s)) at.set(s, i); });
     const D = all.map(a => Float64Array.from(all, b => a === b ? 0 : leg(a, b, set, roads).min));
-    const hrs = days.map((_, k) => all.map(s => s.on ? s.on[k] || [0, -1] : [s.open, s.close])), open = hrs.map(h => h.map(x => x[0])), close = hrs.map(h => h.map(x => x[1])), dwell = all.map(s => s.dwell), star = all.map(s => !!(s.star || s.rush)), pm = all.map(s => s.rush ? 1 : s.star ? 0.05 : 0), pd = all.map(s => s.rush ? 120 : s.star ? 10 : 0);
+    const hrs = days.map((_, k) => all.map(s => s.on ? s.on[k] || [0, -1] : [s.open, s.close])), open = hrs.map(h => h.map(x => x[0])), close = hrs.map(h => h.map(x => x[1])), dwell = all.map(s => s.dwell), star = all.map(s => !!(s.star || s.rush)), rush = all.map(s => !!s.rush), pm = all.map(s => s.rush ? 1 : s.star ? 0.05 : 0), pd = all.map(s => s.rush ? 120 : s.star ? 10 : 0);
     const hood = hoods(all), seen = new Int32Array(all.length); let look = 0;
     const pin = days.map(d => { const f = !d.from && d.first != null ? d.stops.find(s => s.id === d.first) : null; return f ? at.get(f) : -1; });
     const cost = (r, k) => {
-      const d = days[k]; let t = d.from ? d.from.at : d.start, p = d.from ? at.get(d.from.stop) : -1, tr = 0, pen = 0, t0 = d.from ? t : -1, busy = 0; const op = open[k], cl = close[k]; look++; let h = p >= 0 ? hood[p] : -1; if (h >= 0) seen[h] = look;
+      const d = days[k]; let t = d.from ? d.from.at : d.start, p = d.from ? at.get(d.from.stop) : -1, tr = 0, pen = 0, t0 = d.from ? t : -1, busy = 0; const op = open[k], cl = close[k]; look++; let h = p >= 0 ? hood[p] : -1, sent = p >= 0 && rush[p]; if (h >= 0) seen[h] = look;
       for (let i = 0; i < r.length; i++) {
-        const s = r[i]; if (hood[s] !== h) { h = hood[s]; if (seen[h] === look) pen += BACK; seen[h] = look; }
+        const s = r[i]; if (hood[s] !== h) { h = hood[s]; if (seen[h] === look && !sent) pen += BACK; seen[h] = look; sent = false; } if (rush[s]) sent = true;
         if (p >= 0) { t += D[p][s]; tr += D[p][s]; }
         if (t < op[s]) t = op[s];
         if (t0 < 0) t0 = t;

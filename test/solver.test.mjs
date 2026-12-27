@@ -49,3 +49,8 @@ test('doesn’t leave a neighbourhood and come back to save a few minutes, but d
   const split = runs([...west(960).map(s => s.open === 960 ? s : { ...s, close: 720 }), ...east(720, 900)]); A.deepEqual(split, ['West', 'East', 'West'], 'three close early and two open late');
   const h = Route.hoods([at('a', 'X', 25, 121), at('b', 'X', 25.006, 121), at('c', 'Y', 25.012, 121), at('d', null, 25.0122, 121)]); A.equal(h[0], h[1], 'the same area name'); A.notEqual(h[1], h[2]); A.equal(h[2], h[3], 'next door');
 });
+test('going early anyway still crosses town when that means coming back', () => {
+  const at = (id, lat, x) => ({ id, lat, lng: 121.52, open: 600, close: 1260, dwell: 12, ...x }), near = [...Array(8)].map((_, i) => at('n' + i, 25.05 + i * .001)), ride = { mode: 'driving', maxWalk: 12, traffic: 1.8, pickup: 4 };
+  const day = x => R.solve([{ start: 600, end: 1260, stops: [...near, at('far', 25.11), at('fox', 25.111, x)], first: 'n0' }], ride, []).orders[0].map(s => s.id);
+  for (const x of [{}, { star: true }]) A.ok(day(x).indexOf('fox') >= 8, 'not by itself'); A.ok(day({ star: true, rush: true }).indexOf('fox') <= 2, 'when you say so');
+});
