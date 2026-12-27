@@ -44,23 +44,33 @@
   }
   function rng(seed) { return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
+  // Which shops make one neighbourhood: a chain of short walks, or the same area name not too far apart. Gives each shop a number.
+  function hoods(stops) {
+    const of = stops.map((_, i) => i), top = i => { while (of[i] !== i) i = of[i]; return i; };
+    stops.forEach((a, i) => { for (let j = 0; j < i; j++) { const b = stops[j], m = metres(a, b); if (m < 350 || m < 800 && a.area && a.area === b.area) of[top(i)] = top(j); } });
+    return stops.map((_, i) => top(i));
+  }
+
   // days: [{start, end, stops, first (id|null), from, fixed}]. Returns the best order for each day.
   // A stop's `on` gives its [open, close] on each day, null when shut. opt.cross lets stops change day (never in or out of a
   // `fixed` one); opt.balance also shares them out by how long each day is, instead of filling as few days as possible.
   // A `star` stop goes earlier when that's nearly free: an hour's wait is worth 3 minutes of travel, a day 10. With `rush` it goes early
   // even when that means crossing town (a minute per minute, two hours per day). Missing either costs triple.
+  // Leaving a neighbourhood and coming back later counts as BACK minutes lost, so it only happens when it saves more than that or a shop would close.
   // Simulated annealing over moves, reversals and swaps; closing times cost far more than travel.
+  const BACK = 45;
   function solve(days, set, roads, opt = {}) {
     const all = []; days.forEach(d => d.stops.forEach(s => all.push(s)));
     days.forEach(d => { if (d.from) all.push(d.from.stop); });
     const n = all.length, at = new Map(); all.forEach((s, i) => { if (!at.has(s)) at.set(s, i); });
     const D = all.map(a => Float64Array.from(all, b => a === b ? 0 : leg(a, b, set, roads).min));
     const hrs = days.map((_, k) => all.map(s => s.on ? s.on[k] || [0, -1] : [s.open, s.close])), open = hrs.map(h => h.map(x => x[0])), close = hrs.map(h => h.map(x => x[1])), dwell = all.map(s => s.dwell), star = all.map(s => !!(s.star || s.rush)), pm = all.map(s => s.rush ? 1 : s.star ? 0.05 : 0), pd = all.map(s => s.rush ? 120 : s.star ? 10 : 0);
+    const hood = hoods(all), seen = new Int32Array(all.length); let look = 0;
     const pin = days.map(d => { const f = !d.from && d.first != null ? d.stops.find(s => s.id === d.first) : null; return f ? at.get(f) : -1; });
     const cost = (r, k) => {
-      const d = days[k]; let t = d.from ? d.from.at : d.start, p = d.from ? at.get(d.from.stop) : -1, tr = 0, pen = 0, t0 = d.from ? t : -1, busy = 0; const op = open[k], cl = close[k];
+      const d = days[k]; let t = d.from ? d.from.at : d.start, p = d.from ? at.get(d.from.stop) : -1, tr = 0, pen = 0, t0 = d.from ? t : -1, busy = 0; const op = open[k], cl = close[k]; look++; let h = p >= 0 ? hood[p] : -1; if (h >= 0) seen[h] = look;
       for (let i = 0; i < r.length; i++) {
-        const s = r[i];
+        const s = r[i]; if (hood[s] !== h) { h = hood[s]; if (seen[h] === look) pen += BACK; seen[h] = look; }
         if (p >= 0) { t += D[p][s]; tr += D[p][s]; }
         if (t < op[s]) t = op[s];
         if (t0 < 0) t0 = t;
@@ -157,5 +167,5 @@
     }
     return days.filter(d => d.stops.length);
   }
-  root.Route = { table, roadSecs, metres, leg, schedule, solve, parse, coords };
+  root.Route = { table, roadSecs, metres, leg, schedule, solve, hoods, parse, coords };
 })(typeof window === 'undefined' ? globalThis : window);

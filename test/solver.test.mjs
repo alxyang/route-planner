@@ -41,3 +41,11 @@ test('a plain star goes first where that is free, and does not cross town for it
   const none = town({}), light = town({ star: true }), hard = town({ rush: true }); A.ok(light.travel - none.travel < 5, 'nearly free'); A.ok(light.o.indexOf('b1') >= 12, 'it waits for its neighbourhood'); A.ok(hard.o.indexOf('b1') <= 2, 'going early anyway crosses town'); A.ok(hard.travel - none.travel > 10);
   A.equal(run([0, 1, 2, 3].map(i => at(i, 25 + i * .001, { star: i === 3 }))).o[0], 3, 'same street: the star goes first');
 });
+test('doesn’t leave a neighbourhood and come back to save a few minutes, but does when a shop would close', () => {
+  const at = (id, area, lat, lng, open = 600, close = 1260) => ({ id, area, lat, lng, open, close, dwell: 15 }), day = stops => [{ start: 660, end: 1260, first: null, from: null, stops }], set = { mode: 'transit', maxWalk: 12 };
+  const runs = stops => Route.solve(day(stops), set, []).orders[0].reduce((r, s) => (r.at(-1) !== s.area && r.push(s.area), r), []);
+  const west = (late, close) => [...[0, 1, 2].map(i => at('w' + i, 'West', 25.056 + i * .001, 121.5095)), ...[3, 4].map(i => at('w' + i, 'West', 25.056 + i * .001, 121.5095, late, close))], east = (open, close) => [0, 1, 2, 3].map(i => at('e' + i, 'East', 25.054 + i * .0005, 121.5205, open, close));
+  A.deepEqual(runs([...west(735), ...east(600, 780)]).sort(), ['East', 'West'], 'waiting a little beats two extra trips'); A.equal(runs([...west(960), ...east(600, 780)]).length, 2);
+  const split = runs([...west(960).map(s => s.open === 960 ? s : { ...s, close: 720 }), ...east(720, 900)]); A.deepEqual(split, ['West', 'East', 'West'], 'three close early and two open late');
+  const h = Route.hoods([at('a', 'X', 25, 121), at('b', 'X', 25.006, 121), at('c', 'Y', 25.012, 121), at('d', null, 25.0122, 121)]); A.equal(h[0], h[1], 'the same area name'); A.notEqual(h[1], h[2]); A.equal(h[2], h[3], 'next door');
+});
