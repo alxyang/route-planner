@@ -20,7 +20,7 @@ const fresh = (name = 'My trip') => ({ v: 1, name, stops: [], days: [newDay(1)],
 
 // ---- your data and Google's. A shop's `own` holds what you typed or looked up elsewhere, and is all that gets saved.
 // apply() lays Google's position and hours over it for the day's date. Hours and pins you set yourself win.
-const OWN = ['lat', 'lng', 'pin', 'open', 'close', 'src'], KEEP = ['id', 'name', 'addr', 'q', 'gid', 'nog', 'dwell', 'day', 'opt', 'done', 'skip', 'area', 'note', 'out', 'lk', 'ownNote'];
+const OWN = ['lat', 'lng', 'pin', 'open', 'close', 'src'], KEEP = ['id', 'name', 'addr', 'q', 'gid', 'nog', 'dwell', 'day', 'opt', 'done', 'skip', 'area', 'note', 'out', 'lk', 'ownNote', 'star'];
 const pack = () => ({ ...S, stops: S.stops.map(s => ({ ...Object.fromEntries(KEEP.filter(k => s[k] != null).map(k => [k, s[k]])), ...s.own })) });
 const unpack = p => ({ ...fresh(), ...p, stops: p.stops.map(s => ({ ...s, own: Object.fromEntries(OWN.map(k => [k, s[k] ?? null])) })) });
 const shortDay = iso => new Date(iso + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' });
@@ -69,7 +69,7 @@ function optimise(all = false) { // all: share every shop still to visit out ove
     const days = S.days.map((D, d) => { const o = ordered(d).filter(placed), done = o.filter(s => s.done), rest = hold[d] ? [] : o.filter(s => !s.done && !s.skip && can(s));
       if (cross) rest.forEach(s => s.on = S.days.map((_, k) => { const h = hoursOn(s, k); return h.shut ? null : [h.open, h.close]; })); else rest.forEach(s => delete s.on);
       return { fixed: !free(d), start: D.start, end: D.end, first: D.first, stops: rest, done, from: done.length ? { stop: done[done.length - 1], at: D.at ?? Route.schedule(done, D.start, S.set, roads).finish } : null }; });
-    const r = Route.solve(days, S.set, roads, { cross: cross && !hold.some(Boolean), balance: all, iters: all ? 120000 : 0 });
+    const r = Route.solve(days, S.set, roads, { cross: cross && !hold.some(Boolean), balance: cross, iters: all ? 120000 : 0 });
     r.orders.forEach((o, d) => { o.forEach(s => { if (s.day !== d) S.days.forEach(D => { if (D.first === s.id) D.first = null; }); s.day = d; }); }); if (cross) apply();
     r.orders.forEach((o, d) => { if (hold[d]) return; const got = new Set([...days[d].done, ...o].map(s => s.id)); S.order[d] = [...got, ...act(d).filter(s => !got.has(s.id)).map(s => s.id)]; });
     // optional shops give way when they would be reached too late or run past the end of the day
@@ -124,7 +124,7 @@ function draw() {
   day = Math.min(day, S.days.length - 1); plans = S.days.map((_, d) => evalDay(d));
   const p = plans[day], D = S.days[day], n = p.rows.length, togo = p.rows.filter(r => !r.stop.done).length;
   document.title = S.name; $('btn-trip').textContent = S.name;
-  $('tabs').innerHTML = S.days.map((x, d) => `<button role="tab" id="tab-${d}" data-d="${d}" aria-selected="${d === day}">${esc(x.date ? shortDay(x.date) : x.name)}</button>`).join('') + '<button id="b-day" aria-haspopup="dialog">Dates</button>';
+  $('tabs').innerHTML = S.days.map((x, d) => `<button role="tab" id="tab-${d}" data-d="${d}" aria-selected="${d === day}">${esc(x.date ? shortDay(x.date) : x.name)}</button>`).join('') + `<span class="edge2">${S.days.length > 1 && S.stops.some(s => !s.done && !s.out) ? '<button id="b-replan">Re-plan</button>' : ''}<button id="b-day" aria-haspopup="dialog">Dates</button></span>`;
   $('btn-day').innerHTML = `<span><b>${D.date ? esc(longDay(D.date)) : esc(D.name)}</b><span class="sub">${n ? `${togo < n ? togo + ' of ' + n + ' shops to go' : n + (n === 1 ? ' shop' : ' shops')}, ${hhmm(p.rows[0].begin)}–${hhmm(p.finish)}, ${dur(p.travel)} travel` : D.off ? 'Day off' : 'No shops on the route yet'}</span>${n && togo && p.finish > D.end + 1 ? `<span class="sub warn">Runs ${dur(p.finish - D.end)} past ${hhmm(D.end)}</span>` : ''}${p.late ? `<span class="sub warn">${p.late} reached too late</span>` : ''}</span><span class="edge">Edit</span>`;
   $('when').innerHTML = S.stops.length && !S.days.some(x => x.date) ? '<span><b>When are you there?</b> Set your dates and free hours.</span><button id="b-when">Set dates</button>' : '';
   $('btn-undo').disabled = !undo.length;
@@ -147,16 +147,18 @@ function drawList(p) {
   $('list').innerHTML = groups(p.rows).map(g => {
     const from = i + 1, l = g[0].leg, wait = g[0].begin - g[0].arrive, a = areaName(g);
     return `<li class="group">${l?.mode === 'ride' ? `<p class="ride">${RIDE[S.set.mode]} ${Math.round(l.min)} min${waits(wait)}</p>` : ''}<h2>${a ? esc(a) : g.length > 1 ? `Shops ${from} to ${from + g.length - 1}` : 'Shop ' + from}<span>${g.length > 1 ? g.length + ' on foot' : ''}</span></h2><ol>${g.map(r => row(r, i++)).join('')}</ol></li>`;
-  }).join('') + (p.skipped.length ? `<li class="group"><h2>Not on this day’s route</h2><ol>${p.skipped.map(s => row({ stop: s }, null)).join('')}</ol></li>` : '') + (S.stops.length ? '' : '<li class="empty"><p>No shops yet.</p><button class="main" id="b-paste">Paste a list</button></li>');
+  }).join('') + [['Not on this day’s route', p.skipped.filter(s => !struck(s))], ['Not going', p.skipped.filter(struck)]].map(([h, l]) => l.length ? `<li class="group"><h2>${h}</h2><ol>${l.map(s => row({ stop: s }, null)).join('')}</ol></li>` : '').join('') + (S.stops.length ? '' : '<li class="empty"><p>No shops yet.</p><button class="main" id="b-paste">Paste a list</button></li>');
 }
+const NOPE = 'Not going', struck = s => s.out === NOPE;
+const STAR = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1L3.2 9.6l6.1-.8z"/></svg>';
 const waits = w => w >= 1 ? `, then wait ${dur(w)} for opening` : '';
 function row(r, i) {
   const s = r.stop, src = SRC[s.src], next = i != null && !s.done && nextRow(plans[day])?.stop === s;
   const l = r.leg?.mode === 'walk' ? `<p class="leg">Walk ${Math.max(1, Math.round(r.leg.min))} min${waits(r.begin - r.arrive)}</p>` : '';
-  return `<li class="${r.over > 0 ? 'late' : ''} ${s.done ? 'done' : ''} ${next ? 'next' : ''}">${l}<div class="stop"><span class="n">${i == null ? '–' : i + 1}</span>
+  return `<li class="${r.over > 0 ? 'late' : ''} ${s.done ? 'done' : ''} ${next ? 'next' : ''} ${struck(s) ? 'struck' : ''}">${l}<div class="stop"><span class="n">${i == null ? '–' : i + 1}</span>
     <button id="o-${esc(s.id)}" data-open="${esc(s.id)}" aria-expanded="${openId === s.id}"><span class="nm">${esc(s.name)}</span>${s.opt ? ' <span class="tag">optional</span>' : ''}
-    ${s.shut ? `<span class="sub warn">${esc(s.shut)}</span>` : `<span class="sub">${i == null || s.done ? '' : `<b>${hhmm(r.begin)}</b> `}Open ${hhmm(s.open)}–${hhmm(s.close)}${src ? ` (${src})` : ''}${s.off ? `, closed ${s.off}` : ''}</span>`}${s.note ? `<span class="sub note1">“${esc(s.note)}”</span>` : ''}${s.pin === 'a' ? '<span class="sub">Pin is approximate</span>' : ''}${i == null && s.skip && !s.shut ? '<span class="sub">Optional, and there’s no time for it</span>' : ''}${r.over > 0 ? `<span class="sub warn">Closes ${dur(r.over)} before you’d finish here</span>` : ''}</button>
-    <label class="tick"><input type="checkbox" id="t-${esc(s.id)}" data-done="${esc(s.id)}" aria-label="Visited ${esc(s.name)}"${s.done ? ' checked' : ''}></label></div>${openId === s.id ? editor(s, i, r) : ''}</li>`;
+    ${struck(s) ? '' : s.shut ? `<span class="sub warn">${esc(s.shut)}</span>` : `<span class="sub">${i == null || s.done ? '' : `<b>${hhmm(r.begin)}</b> `}Open ${hhmm(s.open)}–${hhmm(s.close)}${src ? ` (${src})` : ''}${s.off ? `, closed ${s.off}` : ''}</span>`}${s.note ? `<span class="sub note1">“${esc(s.note)}”</span>` : ''}${s.pin === 'a' ? '<span class="sub">Pin is approximate</span>' : ''}${i == null && s.skip && !s.shut ? '<span class="sub">Optional, and there’s no time for it</span>' : ''}${r.over > 0 ? `<span class="sub warn">Closes ${dur(r.over)} before you’d finish here</span>` : ''}</button>
+    ${struck(s) ? `<button class="back" data-back="${esc(s.id)}" aria-label="Put ${esc(s.name)} back">Put back</button>` : `<button class="star" id="s-${esc(s.id)}" data-star="${esc(s.id)}" aria-pressed="${!!s.star}" aria-label="Priority: ${esc(s.name)}">${STAR}</button><label class="tick"><input type="checkbox" id="t-${esc(s.id)}" data-done="${esc(s.id)}" aria-label="Visited ${esc(s.name)}"${s.done ? ' checked' : ''}></label>`}</div>${openId === s.id ? editor(s, i, r) : ''}</li>`;
 }
 // The bar at the bottom: where to go next, or the pin you tapped
 function drawNext(p) {
@@ -173,7 +175,7 @@ const dirs = (s, leg) => `https://www.google.com/maps/dir/?api=1&destination=${e
 function editor(s, i, r) {
   const f = (k, label, html) => `<label for="e-${k}">${label}${html}</label>`;
   return `<div class="edit" data-id="${esc(s.id)}"><p class="sub">${esc(s.addr || G.get(s.gid)?.address || s.q)}</p>
-    <div class="acts"><a class="go main" target="_blank" rel="noopener" href="${esc(dirs(s, r.leg))}">Directions</a><a class="go" href="${esc(gurl(s))}" target="_blank" rel="noopener">Google Maps</a>${i == null || s.done ? '' : '<button data-act="up">Earlier</button><button data-act="down">Later</button>'}${s.done ? '' : s.out ? '<button data-act="out">Put back on the route</button>' : '<button data-act="out">Leave out</button>'}<button data-act="edit" aria-expanded="${editing}">Edit</button></div>
+    <div class="acts"><a class="go main" target="_blank" rel="noopener" href="${esc(dirs(s, r.leg))}">Directions</a><a class="go" href="${esc(gurl(s))}" target="_blank" rel="noopener">Google Maps</a>${i == null || s.done ? '' : '<button data-act="up">Earlier</button><button data-act="down">Later</button>'}${s.done ? '' : s.out ? '<button data-act="out">Put back</button>' : '<button data-act="out">Not going</button>'}<button data-act="edit" aria-expanded="${editing}">Edit</button></div>
     ${!editing ? '' : `<div class="grid">${f('name', 'Name', `<input id="e-name" value="${esc(s.name)}">`)}${f('area', 'Area', `<input id="e-area" value="${esc(s.area || '')}">`)}${f('addr', 'Address', `<input id="e-addr" value="${esc(s.addr || '')}">`)}${f('note', 'Note', `<input id="e-note" value="${esc(s.note || '')}">`)}
     ${f('open', 'Opens', `<input type="time" id="e-open" value="${hhmm(s.open)}">`)}${f('close', 'Closes', `<input type="time" id="e-close" value="${hhmm(s.close)}">`)}
     ${f('dwell', 'Minutes there', `<input type="number" id="e-dwell" min="0" max="600" inputmode="numeric" value="${s.dwell}">`)}${f('day', 'Day', `<select id="e-day">${S.days.map((d, k) => `<option value="${k}"${k === s.day ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}</select>`)}</div>
@@ -249,7 +251,7 @@ async function openMap() {
 const WHY = { cap: 'This month’s Google lookups are used up, so your own hours are shown. They start again next month.', google_refused: 'Google refused the lookup. Check that Places API (New) is on and that the server key allows it.', google_busy: 'Google is busy. Try again in a minute.', offline: 'No connection, so Google’s hours aren’t showing.' };
 const why = e => WHY[e] || 'Google’s hours aren’t available right now, so your own are shown.';
 let busy = '';
-const unlinked = () => act(day).filter(s => !s.gid && !s.nog && !s.done);
+const unlinked = () => act(day).filter(s => !s.gid && !s.nog && !s.done && !s.out);
 function drawGoogle() {
   const n = google ? unlinked().length : 0;
   $('goog').innerHTML = !google ? '' : busy ? esc(busy) : n ? `<button id="b-link"${left ? '' : ' disabled'}>Get Google hours for ${n} shop${n > 1 ? 's' : ''}</button>${left ? '' : esc(WHY.cap)}` : '';
@@ -317,6 +319,10 @@ async function submitPlan(e) {
   }, 'keep');
   await planDays();
 }
+function replan() { // share everything still to visit out again over the free days
+  if (!S.days.some((_, d) => free(d))) return say('None of your days are free or still to come. Tap Dates to change them.', [['Set dates', openPlan]]);
+  change(() => { openId = peek = null; }, 'keep'); return planDays();
+}
 async function planDays() {
   const mine = trip; say('Planning your days…'); while (busy) await pause(200); if (mine !== trip) return; await show(true); if (mine !== trip) return;
   S.manual = false; S.days.forEach(D => D.first = null); optimise(true); S.orig = S.order.map(o => o.slice()); save(); draw(); wantRoads();
@@ -370,7 +376,7 @@ function review() {
   const add = n.added.map((p, i) => { const far = c ? Route.metres(p, c) : 0, by = !first && far < FAR && home(p); return [far >= FAR, item('a', i, far < FAR, p.name, [far >= FAR ? `${Math.round(far / 1000)} km from the rest` : by ? [dayName(by.day), by.area].filter(Boolean).join(', ') : '', p.note && `“${p.note}”`].filter(Boolean).join(' · '))]; });
   $('ch-h').textContent = first ? 'Plan from your list' : 'Your list changed'; $('ch-go').textContent = first ? 'Next: your dates' : 'Update routes';
   $('ch-body').innerHTML = (add.length ? `<h3>${first ? 'Places' : 'New'}</h3>${add.sort((a, b) => a[0] - b[0]).map(x => x[1]).join('')}` : '') + (n.gone.length ? `<h3>No longer on the list: take off the route</h3>${n.gone.map((s, i) => item('g', i, !s.done, s.name, s.done ? 'You’ve already been' : dayName(s.day))).join('')}` : '');
-  $('ch-note').textContent = add.length ? 'Places you leave unticked stay off the route, and you won’t be asked about them again.' : 'Shops you leave unticked stay on the route.'; $('changes').showModal();
+  $('ch-note').textContent = add.length ? 'Places you leave unticked are kept under “Not going”, so you can put them back later.' : 'Shops you leave unticked stay on the route.'; $('changes').showModal();
 }
 // Where a new shop belongs: with its nearest neighbour, on a day that isn't over
 function home(p) {
@@ -389,18 +395,19 @@ function applyNews() {
   change(() => {
     const known = { ...S.list.known }; S.list = { ...S.list, known };
     n.gone.forEach((g, i) => { const s = S.stops.find(x => x.id === g.id); delete known[g.lk]; if (!s) return; if (!goneOn[i]) { s.lk = null; return; } S.stops = S.stops.filter(x => x !== s); S.days.forEach(d => { if (d.first === s.id) d.first = null; }); });
-    n.added.forEach((p, i) => { known[p.key] = p.note; if (!addOn[i]) return;
+    n.added.forEach((p, i) => { known[p.key] = p.note;
       const h = home(p), a = h.near?.own.src === 'assumed' ? h.near.own : { open: 600, close: 1260 };
-      fresh.push({ id: uid(), name: p.name, addr: p.addr, q: p.addr ? p.name + ', ' + p.addr : p.name, lk: p.key, note: p.note || null, area: h.area, day: h.day, dwell: h.near?.dwell ?? 15, opt: false, done: false, own: { lat: p.lat, lng: p.lng, pin: 'h', open: a.open, close: a.close, src: 'assumed' } }); });
-    if (first && fresh.length) { const c = Math.ceil(fresh.length / 18); while (S.days.length < c) S.days.push(newDay(S.days.length + 1)); S.days.length = c; S.order = S.days.map(() => []); fresh.forEach(s => Object.assign(s, s.own)); splitDays(fresh, c); S.orig = S.days.map(() => []); }
+      fresh.push({ id: uid(), name: p.name, addr: p.addr, q: p.addr ? p.name + ', ' + p.addr : p.name, lk: p.key, note: p.note || null, area: h.area, day: h.day, dwell: h.near?.dwell ?? 15, opt: false, done: false, out: addOn[i] ? null : NOPE, own: { lat: p.lat, lng: p.lng, pin: 'h', open: a.open, close: a.close, src: 'assumed' } }); });
+    const going = fresh.filter(s => !s.out);
+    if (first && fresh.length) { const c = Math.max(1, Math.ceil(going.length / 18)); while (S.days.length < c) S.days.push(newDay(S.days.length + 1)); S.days.length = c; S.order = S.days.map(() => []); fresh.forEach(s => Object.assign(s, s.own)); if (going.length) splitDays(going, c); fresh.forEach(s => { if (s.out) s.day = 0; }); S.orig = S.days.map(() => []); }
     S.stops.push(...fresh); fresh.forEach(s => S.orig[s.day].push(s.id)); tried.clear(); day = first ? 0 : fresh.length ? fresh[0].day : day; openId = peek = null;
   }, 'force');
   const did = [addOn.filter(Boolean).length && 'added ' + addOn.filter(Boolean).length, goneOn.filter(Boolean).length && 'removed ' + goneOn.filter(Boolean).length].filter(Boolean).join(' and '); say(did ? `Routes updated: ${did}.` : 'Your routes stay as they are.');
   if (first && fresh.length) openPlan();
-  const mine = trip, ids = new Set(fresh.map(s => s.id)), then = async () => { await show(!first); if (first || mine !== trip) return; // a new shop shut on its neighbour's day goes to the nearest day it's open
+  const mine = trip, ids = new Set(fresh.filter(s => !s.out).map(s => s.id)), then = async () => { await show(!first); if (first || mine !== trip) return; // a new shop shut on its neighbour's day goes to the nearest day it's open
     const bad = S.stops.filter(s => ids.has(s.id) && !s.done && s.shut).map(s => [s.id, S.days.map((_, d) => d).filter(d => free(d) && !hoursOn(s, d).shut).map(d => [d, Math.min(1e6, ...act(d).filter(x => x !== s && placed(x)).map(x => Route.metres(x, s)))]).sort((a, b) => a[1] - b[1])[0]?.[0]]).filter(x => x[1] != null);
     if (bad.length) change(() => bad.forEach(([id, d]) => { const s = S.stops.find(x => x.id === id); s.day = d; S.orig.forEach((o, i) => S.orig[i] = o.filter(x => x !== id)); S.orig[d].push(id); }), 'force'); };
-  if (fresh.length && google && left) link(S.stops.filter(s => ids.has(s.id))).then(then); else then();
+  if (ids.size && google && left) link(S.stops.filter(s => ids.has(s.id))).then(then); else then();
 }
 
 // ---- live lookups: addresses from OpenStreetMap's Nominatim, road times from OSRM
@@ -437,7 +444,7 @@ let roadTimer, roadTried = '';
 function wantRoads() { clearTimeout(roadTimer); roadTimer = setTimeout(getRoads, 800); }
 async function getRoads() {
   if (S.set.mode === 'transit') return; const mine = S;
-  const pts = S.stops.filter(s => s.own.lat != null).map(s => ({ lat: s.own.lat, lng: s.own.lng, day: s.day })), key = pts.map(s => s.lat + ',' + s.lng).sort().join(';');
+  const pts = S.stops.filter(s => s.own.lat != null && !s.out).map(s => ({ lat: s.own.lat, lng: s.own.lng, day: s.day })), key = pts.map(s => s.lat + ',' + s.lng).sort().join(';');
   const missing = S.days.some((_, d) => { const l = pts.filter(s => s.day === d || S.set.cross); return l.some(a => l.some(b => Route.roadSecs(a, b, roads) == null)); });
   if (!missing || pts.length < 2 || pts.length > 100 || key === roadTried) return; roadTried = key; // the service takes 100 places at most
   try {
@@ -501,7 +508,7 @@ function wire() {
   $('trip-name').onchange = e => { const v = e.target.value.trim(); if (v) change(() => S.name = v, 'keep'); drawTrips(); }; $('b-deltrip').onclick = deleteTrip;
   $('grab').onclick = () => mapSize(!document.body.classList.contains('full')); phone.addEventListener('change', () => { frame = ''; draw(); });
   $('tabs').onclick = e => { const b = e.target.closest('[data-d]'); if (b) { day = +b.dataset.d; openId = peek = picking = null; editing = false; draw(); $('tab-' + day).focus({ preventScroll: true }); show(); return; }
-    if (e.target.id === 'b-day') openPlan(); };
+    if (e.target.id === 'b-day') openPlan(); if (e.target.id === 'b-replan') replan(); };
   $('btn-undo').onclick = () => { if (undo.length) { S = JSON.parse(undo.pop()); apply(); save(); draw(); show(); } };
   const paste = () => { $('menu').close(); $('imp-msg').textContent = ''; $('dlg').showModal(); };
   $('btn-copy').onclick = copy; $('btn-import').onclick = paste; $('imp-x').onclick = () => $('dlg').close();
@@ -514,6 +521,8 @@ function wire() {
     if (bring($('txt').value, e.submitter?.value || 'replace')) { $('txt').value = ''; $('dlg').close(); } else $('imp-msg').textContent = 'No shops found. Put one per line, or paste Google Maps links.'; };
   document.addEventListener('click', e => {
     const g = e.target.closest('[data-goto]'); if (g) return goto(g.dataset.goto); if (e.target.id === 'b-paste') return paste();
+    const st = e.target.closest('[data-star]'); if (st) { change(() => { const s = S.stops.find(x => x.id === st.dataset.star); s.star = !s.star; if (s.star) s.opt = s.skip = false; }); $(st.id)?.focus({ preventScroll: true }); return; }
+    const bk = e.target.closest('[data-back]'); if (bk) return change(() => { S.stops.find(x => x.id === bk.dataset.back).out = null; });
     const o = e.target.closest('[data-open]'); if (o) { openId = openId === o.dataset.open ? null : o.dataset.open; picking = null; editing = false; peek = null; draw(); $(o.id)?.focus({ preventScroll: true }); return; }
     if (e.target.id === 'b-opt') return change(() => { }, 'force');
     if (e.target.id === 'b-now') { return change(() => S.days[day].at = nowMin(), 'force'); }
@@ -523,7 +532,7 @@ function wire() {
     if (a === 'pick') { picking = picking ? null : s.id; draw(); if (picking && phone.matches) mapSize(true); }
     if (a === 'del') change(() => { S.stops = S.stops.filter(x => x !== s); S.days.forEach(d => { if (d.first === s.id) d.first = null; }); openId = null; });
     if (a === 'all') change(() => S.stops.forEach(x => { if (x.own.src === 'assumed') Object.assign(x.own, { open: s.open, close: s.close, src: s.own.src === 'you' ? 'you' : 'assumed' }); }));
-    if (a === 'out') change(() => { s.out = s.out ? null : 'You left this one out'; });
+    if (a === 'out') change(() => { s.out = s.out ? null : NOPE; if (s.out) { s.star = false; openId = null; } S.days.forEach(d => { if (d.first === s.id) d.first = null; }); });
     if (a === 'nog') change(() => { s.gid = null; s.nog = true; });
     if (a === 'ghours') change(() => { s.own.src = 'assumed'; });
     if (a === 'up' || a === 'down') change(() => { const r = plans[day].rows.map(x => x.stop.id), i = r.indexOf(s.id), j = i + (a === 'up' ? -1 : 1);
@@ -547,7 +556,7 @@ function wire() {
     if (f === 'open' || f === 'close') { const n = { open: s.open, close: s.close, [f]: v }; if (v == null || n.close <= n.open) { say('Closing time has to be after opening time. For a shop open past midnight, use 23:59.'); return draw(); } say(''); return change(() => Object.assign(s.own, n, { src: 'you' })); }
     if (f === 'area' || f === 'note') return change(() => { s[f] = t.value.trim() || null; if (f === 'note') s.ownNote = true; }, 'keep');
     if (f === 'dwell') return change(() => s.dwell = Math.min(600, Math.max(0, +t.value || 0)));
-    if (f === 'opt') return change(() => s.opt = t.checked);
+    if (f === 'opt') return change(() => { s.opt = t.checked; if (s.opt) s.star = false; });
     if (f === 'day') return change(() => { const to = +t.value; S.days[s.day].first === s.id && (S.days[s.day].first = null); s.day = to; s.done = false; tried.delete(to); S.orig.forEach((o, d) => S.orig[d] = o.filter(id => id !== s.id)); S.orig[to].push(s.id); });
     if (f === 'pos') { const c = Route.coords(t.value); if (!c) { say('That has no coordinates in it. Short maps.app.goo.gl links don’t carry them; open the link and copy the long address, or tap the map.'); return draw(); } say(''); return change(() => Object.assign(s.own, c, { pin: 'y' })); }
   });

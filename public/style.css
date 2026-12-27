@@ -34,7 +34,7 @@ main{background:var(--bg);min-height:calc(100vh - var(--mh));padding:0 var(--sid
 #grab{display:grid;place-items:center;width:100%;min-height:28px;padding:0;border:0;background:none}#grab::before{content:"";width:44px;height:5px;border-radius:9px;background:var(--line)}
 .tabs{display:flex;gap:22px;overflow-x:auto;scrollbar-width:none}
 .tabs button{flex:none;border:0;border-radius:0;padding:4px 0;background:none;font-size:20px;font-weight:700;color:var(--soft);border-bottom:3px solid transparent}.tabs [aria-selected=true]{color:var(--ink);border-color:var(--ink)}
-.tabs #b-day{margin-inline-start:auto;font-weight:600;font-size:15px;color:var(--ink)}
+.edge2{margin-inline-start:auto;display:flex;gap:16px;flex:none;position:sticky;inset-inline-end:0;background:var(--bg);padding-inline-start:12px}.edge2 button{font-weight:600;font-size:15px;color:var(--ink)}
 #btn-day{width:100%;justify-content:space-between;gap:12px;text-align:start;border:0;background:var(--field);padding:12px 14px;margin:8px 0 4px;font-weight:400}.edge{font-weight:600;text-decoration:underline;text-underline-offset:3px}
 #msg{background:var(--field);border:1px solid var(--line);padding:12px 14px;border-radius:10px;margin:10px 0}#msg button{margin:8px 6px 0 0}
 #listbar:not(:empty),#when:not(:empty){display:flex;align-items:center;gap:12px;background:var(--ink);color:var(--bg);border-radius:10px;padding:10px 10px 10px 14px;margin:8px 0 0}#listbar span,#when span{flex:1;font-size:15px}#listbar button,#when button{background:var(--bg);color:var(--ink);border:0;flex:none}
@@ -44,13 +44,15 @@ ol,ul{list-style:none;margin:0;padding:0}
 .group h2{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:22px 0 6px}.group h2 span{font-size:14px;font-weight:400;color:var(--soft);letter-spacing:0}
 .ride{margin:20px 0 0;padding:14px 0 0;border-top:2px solid var(--ink);font-size:15px;font-weight:600}.ride+h2{padding-top:6px}
 .leg{margin:0;padding-inline-start:46px;font-size:13px;color:var(--soft);line-height:1.2}
-.stop{display:grid;grid-template-columns:32px minmax(0,1fr) 44px;gap:0 14px;align-items:center}
+.stop{display:grid;grid-template-columns:32px minmax(0,1fr) auto auto;gap:0;align-items:center}.stop>[data-open]{margin-inline-start:14px;width:auto}
 .n{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--ink);color:var(--bg);font-weight:700;font-size:14px;flex:none;font-variant-numeric:tabular-nums}
 .next .n,#next .n{background:var(--go);color:#111;box-shadow:inset 0 0 0 2px #111}.late .n{background:#d92b1c;color:#fff}
 .done .n{background:#8b8b8b;color:#fff}.done .nm{color:var(--soft);text-decoration:line-through}
 .stop>button{display:block;border:0;border-radius:0;padding:10px 0;text-align:start;background:none;width:100%;font-weight:400}
-.nm{font-weight:600;font-size:17px;line-height:1.3;overflow-wrap:anywhere}.stop .sub b{color:var(--ink);font-weight:600;margin-inline-end:4px}.tag{font-size:13px;color:var(--soft)}.note1{color:var(--ink)}
+.nm{font-weight:600;font-size:17px;line-height:1.3;overflow-wrap:anywhere}.stop .sub b{color:var(--ink);font-weight:600;margin-inline-end:4px}.tag{font-size:13px;color:var(--soft)}.note1{font-size:13px;line-height:1.35;margin-top:2px;overflow-wrap:anywhere}[aria-expanded=false] .note1{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .sub,.nm{font-variant-numeric:tabular-nums}
+.stop>.star{display:grid;place-items:center;width:44px;height:44px;padding:0;color:var(--soft)}.star svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}.star[aria-pressed=true]{color:var(--ink)!important}.star[aria-pressed=true] svg{fill:currentColor}
+.stop>.back{width:auto;font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:3px;margin-inline-start:10px}.struck .nm{text-decoration:line-through;color:var(--soft)}.struck .n{background:none;color:var(--soft)}
 .tick{display:grid;place-items:center;width:44px;height:44px;cursor:pointer}
 [data-open]{scroll-margin:110px 0 160px}
 .edit{margin:2px 0 14px;padding:14px;background:var(--field);border-radius:12px;display:grid;gap:12px}.edit p{margin:0}.edit input:not([type=checkbox]){background:var(--bg)}

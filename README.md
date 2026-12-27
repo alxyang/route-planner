@@ -45,11 +45,13 @@ node test/ui.test.mjs phone 390 844 dark    # browser checks, needs Playwright
 
 ## Following a Google Maps list
 
-Paste the link of a shared list into an empty trip (or into **Menu → Google Maps list** on any trip). The app reads it when you open the trip, come back to it, and every 10 minutes while it's open. When places were added or removed it says so and asks which to apply; nothing moves until you agree, and places you turn down aren't offered again. Notes from the list carry over by themselves.
+Paste the link of a shared list into an empty trip (or into **Menu → Google Maps list** on any trip). The app reads it when you open the trip, come back to it, and every 10 minutes while it's open. When places were added or removed it says so and asks which to apply; nothing moves until you agree, and places you turn down are kept under **Not going**, to put back later. Notes from the list carry over by themselves.
 
 Google has no official way to read a shared list, so this uses the address Google's own share page loads, which could change without warning. If it does, the app says it can't read the list and leaves the routes alone. A list has to be shared by link.
 
-**Dates** holds your first day, the number of days and your free hours for each, with days off. Planning shares the shops out over those days by neighbourhood, keeps them off days they're closed, and says when they don't all fit.
+**Dates** holds your first day, the number of days and your free hours for each, with days off. Planning shares the shops out over those days by neighbourhood, keeps them off days they're closed, and says when they don't all fit. **Re-plan** does it again after you've starred, struck out or added shops; ones you've ticked stay put.
+
+**Star** a shop to have it planned earlier in the day, and on an earlier day, where hours and distance allow. **Not going** (inside a shop) strikes it out; it stays at the bottom of the day, to put back.
 
 ## Pasted lists it reads
 

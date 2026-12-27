@@ -27,3 +27,10 @@ test('sharing shops over days: never on a day a shop is shut, spread over the fr
   A.equal(r.orders[2].length, 0, 'a fixed day stays as it is'); A.equal(r.orders[0].length + r.orders[1].length, 16); A.ok(!r.orders[0].some(s => s.id === 0) && !r.orders[1].some(s => s.id === 1)); A.ok(Math.min(r.orders[0].length, r.orders[1].length) >= 6);
   const mixed = r.orders.slice(0, 2).map(o => Math.min(o.filter(s => s.id % 2).length, o.filter(s => !(s.id % 2)).length)); A.ok(mixed.every(n => n <= 1), 'each day keeps to one side of town');
 });
+
+test('a starred shop comes early, but never at the price of missing another', () => {
+  const S = globalThis.Route, set = { mode: 'transit', maxWalk: 18 }, line = Array.from({ length: 8 }, (_, i) => ({ id: i, lat: 25 + i * .001, lng: 121.5, open: 600, close: 1260, dwell: 15 })), day = (stops, first = 0) => S.solve([{ start: 600, end: 1260, stops, first }], set, []).orders[0].map(s => s.id);
+  A.equal(day(line).at(-1), 7); A.equal(day(line.map(s => ({ ...s, star: s.id === 7 })), null)[0], 7); const mid = day(line.map(s => ({ ...s, star: s.id === 5 }))); A.ok(mid.indexOf(5) <= 2, 'after a fixed first shop'); 
+  const tight = line.map(s => ({ ...s, star: s.id === 7, close: s.id === 0 ? 616 : 1260 })); A.equal(day(tight, null)[0], 0, 'one that shuts at once still goes first');
+  const two = S.solve([0, 1].map(k => ({ start: 600, end: 1260, stops: k ? line.map(s => ({ ...s, star: s.id < 2 })) : [] })), set, [], { cross: true, balance: true }).orders; A.ok(two[0].some(s => s.star) && !two[1].some(s => s.star), 'stars take the first day');
+});
