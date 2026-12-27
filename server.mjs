@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { createHmac, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { join, extname } from 'node:path';
+import { shares } from './share.mjs';
 
 const env = process.env;
 const PASSWORD = env.APP_PASSWORD || '';
@@ -77,7 +78,23 @@ async function details(id) {
   const v = { id, name: d.displayName?.text || '', address: d.formattedAddress || '', lat: d.location?.latitude ?? null, lng: d.location?.longitude ?? null, status: d.businessStatus || '', url: d.googleMapsUri || '', ...hours(d) };
   cache.set(id, { at: Date.now(), v }); return v;
 }
-setInterval(() => { for (const [k, c] of cache) if (c.at < Date.now() - DAY) cache.delete(k); }, 36e5).unref();
+// Where shops are, for shared pages. Those never fetch hours, so a link can't use up the lookups above. A shop with no saved position
+// needs one from Google: asking for that alone is a separate, cheaper kind of lookup (10,000 free a month), counted and capped on its own.
+const PINCAP = 2000, spots = new Map(); let pinned = read('google-pins.json', { month: '', n: 0 });
+function spot(id) { // a promise, so visitors who arrive together share one lookup; a failure is remembered for ten minutes
+  const full = cache.get(id); if (full && full.at > Date.now() - DAY && full.v.lat != null) return { lat: full.v.lat, lng: full.v.lng };
+  const c = spots.get(id); if (c && c.until > Date.now()) return c.p; const n = pinned.month === month() ? pinned.n : 0; if (n >= PINCAP) return null;
+  pinned = { month: month(), n: n + 1 }; write('google-pins.json', pinned); const e = { until: Date.now() + DAY };
+  e.p = google('/places/' + encodeURIComponent(id), 'location').then(d => d.location ? { lat: d.location.latitude, lng: d.location.longitude } : null, () => { e.until = Date.now() + 6e5; return null; });
+  spots.set(id, e); return e.p;
+}
+async function pins(stops) {
+  const at = new Map(), todo = [...stops];
+  await Promise.all(Array.from({ length: 5 }, async () => { for (let s; s = todo.shift();) { const own = s.lat != null && s.lng != null ? { lat: s.lat, lng: s.lng } : null; at.set(s, (GOOGLE && s.gid && (!own || s.pin === 'a') && await spot(s.gid)) || own); } }));
+  return at;
+}
+const share = shares({ read, write, trips, fail, pins, mapsKey: GOOGLE ? MAPS : null });
+setInterval(() => { for (const [k, c] of spots) if (c.until < Date.now()) spots.delete(k); for (const [k, c] of cache) if (c.at < Date.now() - DAY) cache.delete(k); }, 36e5).unref();
 
 // ---- shared Google Maps lists. Google has no official way to read one, so this asks the address its own share page uses.
 // If Google changes that, the check fails with list_unreadable and nobody's plan is touched.
@@ -107,8 +124,9 @@ async function readList(id, fresh) {
 // ---- requests
 const PUB = new URL('./public/', import.meta.url);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
-const files = new Map(['index.html', 'app.js', 'solver.js', 'style.css', 'icon.png', 'manifest.webmanifest'].map(f => ['/' + f, { body: readFileSync(new URL(f, PUB)), type: TYPES[extname(f)] }])); files.set('/', files.get('/index.html'));
-const VERSION = createHash('sha256').update(Buffer.concat([...files.values()].map(f => f.body))).digest('hex').slice(0, 12); // sent with every answer, so a page from before an update knows to reload
+const files = new Map(['index.html', 'app.js', 'solver.js', 'style.css', 'icon.png', 'manifest.webmanifest', 'share.js', 'shared.js', 'share.css'].map(f => ['/' + f, { body: readFileSync(new URL(f, PUB)), type: TYPES[extname(f)] }])); files.set('/', files.get('/index.html'));
+const SHARED = readFileSync(new URL('shared.html', PUB)); // the shared page, the same for every link: it holds nothing about the trip
+const VERSION = createHash('sha256').update(Buffer.concat([{ body: SHARED }, ...files.values()].map(f => f.body))).digest('hex').slice(0, 12); // sent with every answer, so a page from before an update knows to reload
 const G = 'https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.googleusercontent.com';
 const CSP = GOOGLE
   ? `default-src 'self'; script-src 'self' 'unsafe-eval' blob: ${G}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: ${G}; connect-src 'self' data: blob: ${G} https://router.project-osrm.org https://nominatim.openstreetmap.org; frame-src https://*.google.com; worker-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`
@@ -121,6 +139,10 @@ async function json(req) {
 async function route(req, path, query, send) {
   const is = (m, p) => req.method === m && path === p;
   if (is('GET', '/api/health')) return send(200, { ok: true });
+  if (path.startsWith('/s/')) { // share links: read only. An unknown link, one that was turned off and a mistyped one all get the same answer.
+    const [, token, data] = /^\/s\/([\w-]{1,100})(\/plan)?$/.exec(path) || [], ok = !!token && ['GET', 'HEAD'].includes(req.method) && share.has(token), hide = { 'X-Robots-Tag': 'noindex, nofollow' };
+    return data ? send(ok ? 200 : 404, ok ? await share.view(token) : { error: 'not_found' }, hide) : send(ok ? 200 : 404, SHARED, { ...hide, 'Content-Type': TYPES['.html'] });
+  }
   if (!path.startsWith('/api/')) { const f = files.get(path); if (!f || !['GET', 'HEAD'].includes(req.method)) return send(404, { error: 'not_found' }); return send(200, f.body, { 'Content-Type': f.type, 'Cache-Control': 'no-cache' }); }
   if (req.method !== 'GET' && req.headers['x-planner'] !== '1') throw fail(403, 'csrf'); // other sites can't add this header
   if (is('POST', '/api/login')) {
@@ -132,7 +154,7 @@ async function route(req, path, query, send) {
   if (!signedIn(req)) throw fail(401, 'signed_out');
   if (is('GET', '/api/plan')) { // a trip that isn't there (deleted on another device, say) gives the latest one instead; `trip` says which
     const ask = query.get('trip') ?? FIRST, trip = trips.has(ask) ? ask : latest(), t = trips.get(trip);
-    return send(200, { rev: t?.rev || 0, plan: t?.plan || null, trip, trips: list(), google: GOOGLE, mapsKey: GOOGLE ? MAPS : null, left: left() });
+    return send(200, { rev: t?.rev || 0, plan: t?.plan || null, trip, trips: list(), google: GOOGLE, mapsKey: GOOGLE ? MAPS : null, left: left(), shares: share.mine(trip) });
   }
   if (is('PUT', '/api/plan')) {
     const id = tripId(query.get('trip') ?? FIRST), { base, plan } = await json(req), saved = trips.get(id) || { rev: 0, plan: null };
@@ -146,8 +168,9 @@ async function route(req, path, query, send) {
   }
   if (is('DELETE', '/api/plan')) { // out of the list, but the file stays on the volume in case it was a mistake
     const id = tripId(query.get('trip') ?? ''); if (!trips.has(id)) throw fail(404, 'not_found');
-    renameSync(file(fileOf(id)), file(`deleted-${Date.now()}-${id}.json`)); trips.delete(id); return send(200, { ok: true });
+    share.forget(id); renameSync(file(fileOf(id)), file(`deleted-${Date.now()}-${id}.json`)); trips.delete(id); return send(200, { ok: true });
   }
+  if (/^\/api\/shares(\/times)?$/.test(path) && req.method !== 'GET') return send(200, await share.manage(req.method, path.slice(11), tripId(query.get('trip') ?? FIRST), await json(req)));
   if (is('POST', '/api/list')) {
     const { id, link, fresh } = await json(req); if (id != null && !/^[\w-]{10,80}$/.test(id)) throw fail(400, 'not_a_list');
     return send(200, await readList(id ?? await listId(String(link ?? '')), !!fresh));

@@ -39,6 +39,7 @@ node test/ui.test.mjs phone 390 844 dark    # browser checks, needs Playwright
 ## Layout
 
 - `server.mjs`: sign-in, shared lists, the saved trips, one file each (the first is `plan.json`, the rest `trip-<id>.json`; a deleted one is renamed, not erased; each save names the version it replaces; a stale one is refused and the page asks which to keep), Google lookups.
+- `share.mjs`: share links, the only thing that answers without the password. `public/share.js` is the Share dialog, `public/shared.html` and `shared.js` the page a visitor gets, `share.css` the look of both.
 - `public/solver.js`: travel times, the schedule, the route search and the list parser.
 - `public/style.css`: black, white and one yellow, used only for the next shop. On a phone the list slides over a fixed map and the next shop stays at the bottom; a computer gets the same list beside the map.
 - `public/app.js`: the page. `/#<trip id>` opens a trip. A shop's `own` values are yours and are saved; Google's are laid over them and never saved.
@@ -52,6 +53,15 @@ Google has no official way to read a shared list, so this uses the address Googl
 **Dates** holds your first day, the number of days and your free hours for each, with days off. Planning shares the shops out over those days by neighbourhood, keeps them off days they're closed (a shop that turns out to be closed on its day moves to one it's open, the soonest if starred), and says when they don't all fit. Only this shares everything out again; any other change moves just the shop you touched. **Re-plan all days** does it again after you've starred, struck out or added shops; ones you've ticked stay put.
 
 **Star** a shop to have it planned earlier where that's nearly free. The bar then says what going early regardless would cost, such as "adds 24 min, the time of about 1 shop", with **Go early anyway**. When a day runs over, or you fall behind on the day itself, the app names the fewest unstarred shops to skip; each moves to a later day if it fits there, or waits at the bottom of the day to put back. **Day** (inside a shop) puts it on another day and keeps it there through later planning, until you tap **Let the app choose** or it turns out to be closed. **Not going** (inside a shop) strikes it out; it stays at the bottom of the day, to put back.
+
+## Sharing
+
+**Share**, next to Menu, makes a private link to the day on screen or the whole trip. It opens without the password and shows the shops, times, map and Google Maps directions, and which shops are ticked. It can't change anything, and it follows your changes: an open page asks again every minute. **Turn off** ends a link for good; sharing again makes a new one. **Copy as text** gives the same day or trip as plain words for a chat. Your notes stay out of both unless you switch on **Show my notes**, which is kept for each link.
+
+- **What a link gives away.** Only what the page shows. Left-out and skipped shops, stars, opening hours, the Google list and your other trips are never sent. A link to a dated day follows that date, not the shops that were on it. Links are 192-bit random, kept in `shares.json`, marked `noindex`, and an unknown one gets the same "not found" as one that was turned off. Deleting a trip turns its links off.
+- **Where the times come from.** Your own page works them out, as it needs Google's hours and road times, and sends the server only the results: which shop, from when to when, and how long the way there is. So a visitor sees the times you see, and opening a link never fetches hours or touches `GOOGLE_MONTHLY_LOOKUPS`. After a change made without a signal, the link catches up once your page is online again.
+- **Where the pins come from.** Saved positions are used as they are. A shop only Google can place needs its position looked up: a "Place Details Essentials" call, with its own 10,000 free a month (December 2026). Visitors share each answer for a day, and the server stops at 2,000 a month; after that the shop is missing from the map, but its directions still work.
+- **The map itself** is loaded with `GOOGLE_MAPS_BROWSER_KEY`, so anyone with a link can see that key and each visit counts as a map load (10,000 free a month). Keep its website restriction, and set a daily quota for map loads in Google Cloud if you share widely. Google's map script can see the address of the page it's on, link included.
 
 ## Pasted lists it reads
 

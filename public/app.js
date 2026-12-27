@@ -211,7 +211,7 @@ function push() {
   if (writing) return writing.then(push); if (!dirty || asking) return Promise.resolve();
   return writing = (async () => {
     dirty = false; const sent = pack();
-    try { rev = (await api('plan?trip=' + trip, 'PUT', { base: rev, plan: sent })).rev; keepLocal(); if (saidOffline) { saidOffline = false; say(''); } }
+    try { rev = (await api('plan?trip=' + trip, 'PUT', { base: rev, plan: sent })).rev; keepLocal(); setTimeout(sharing.send); if (saidOffline) { saidOffline = false; say(''); } }
     catch (e) { dirty = true; keepLocal(); if (e.status === 409) conflict(e.body); else if (e.status === 401) login(); else { saidOffline = true; say('Not saved to the server yet. Your changes are kept on this device and sent when it’s back.'); clearTimeout(timer); timer = setTimeout(push, 20000); } }
     finally { writing = null; }
   })();
@@ -223,7 +223,7 @@ function conflict(j) { asking = true; const end = f => () => { asking = false; s
 async function refresh() { // coming back to the page: pick up what another device saved
   if (document.hidden || writing || asking || $('login').open) return;
   if (dirty) return push();
-  try { const j = await api('plan?trip=' + trip); left = j.left; trips = j.trips; if (renew()) return; if (j.trip !== trip) return go(j.trip); if (j.rev !== rev && !dirty && !document.activeElement?.closest?.('.edit,dialog')) take(j); checkList(); } catch (e) { if (e.status === 401) login(); }
+  try { const j = await api('plan?trip=' + trip); left = j.left; trips = j.trips; if (renew()) return; if (j.trip !== trip) return go(j.trip); sharing.links(j.shares); if (j.rev !== rev && !dirty && !document.activeElement?.closest?.('.edit,dialog')) take(j); checkList(); } catch (e) { if (e.status === 401) login(); }
 }
 function login() { if (!$('login').open) $('login').showModal(); }
 
@@ -249,7 +249,7 @@ function draw() {
     <label for="d-first" class="wide">First shop<select id="d-first"><option value="">Best choice</option>${ordered(day).filter(placed).map(s => `<option value="${esc(s.id)}"${s.id === D.first ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
     ${any ? `<label for="d-at">Leaving last ticked shop at<input type="time" id="d-at" value="${hhmm(p.last)}"></label><button id="b-now">It’s that time now</button>` : ''}`;
   $('again').innerHTML = S.manual ? '<button id="b-opt">Find the best order again</button>' : '';
-  drawFollow(); drawGoogle(); drawLost(); drawList(p); drawLinks(p); drawMap(p); drawNext(p); drawSlow();
+  drawFollow(); drawGoogle(); drawLost(); drawList(p); drawLinks(p); drawMap(p); drawNext(p); drawSlow(); sharing.soon();
   const st = S.set; $('s-traffic').value = st.traffic; $('s-walk').value = st.maxWalk; $('s-mode').value = st.mode; $('s-pickup').value = st.pickup; $('s-cross').checked = st.cross;
   for (const id of ['s-traffic', 's-pickup']) $(id).parentElement.hidden = st.mode === 'transit';
 }
@@ -386,7 +386,7 @@ function drawGoogle() {
   $('credit').textContent = act(day).some(s => G.has(s.gid)) ? 'Hours from Google Maps' : '';
 }
 // After new facts arrive: re-plan if they matter, save only a real change
-function settle() { const was = JSON.stringify(pack()); apply(); rehome(); if (!S.manual) optimise(); if (JSON.stringify(pack()) !== was) save(); redraw(); }
+function settle() { const was = JSON.stringify(pack()); apply(); rehome(); if (!S.manual) optimise(); if (JSON.stringify(pack()) !== was) save(); redraw(); sharing.soon(); }
 async function show() { // fetch what Google knows about the linked shops: the day on screen first, then the rest, so closed days are known everywhere
   if (!google) return;
   const days = [day, ...S.days.map((_, d) => d).filter(d => d !== day)];
@@ -616,16 +616,15 @@ function bring(text, how) {
   }, 'force');
   show(); return true;
 }
-async function copy() {
-  const t = S.days.map((D, d) => `**${D.name}**\n` + plans[d].rows.map(r => `${hhmm(r.begin)} [${r.stop.name}](${gmap(r.stop.q)})`).join('\n')).join('\n\n');
-  try { await navigator.clipboard.writeText(t); $('btn-copy').textContent = 'Copied'; setTimeout(() => $('btn-copy').textContent = 'Copy plan', 1800); } catch (e) { $('txt').value = t; $('imp-msg').textContent = 'Copying was blocked. Select the text above to copy it.'; $('dlg').showModal(); }
-}
+// Share: share.js draws the dialog and sends the times shown here to the server for anyone with a link
+const sharing = Sharing({ $, esc, api, hhmm, longDay, count, now: () => S && { trip, day, name: S.name, rev, days: S.days, busy: dirty || !!writing || asking || !!busy || !rev, plans: S.days.map((_, d) => evalDay(d)) },
+  safe: async () => { while (busy) await pause(200); if (S.days.some((_, d) => held(d))) await show(); if (!rev) dirty = true; clearTimeout(timer); await push(); return !dirty; } });
 
 // ---- trips
 async function go(id) { // open another trip, once this one's changes are safe
   if (asking) return say2('Choose which version of this trip to keep first.');
   if (S && id !== trip) { clearTimeout(timer); await push(); if (asking) return; keepLocal(); }
-  trip = id; undo = []; seen = offer = null; openId = peek = picking = null; editing = false; tried.clear(); roads = []; roadTried = ''; saidOffline = false; clearTimeout(roadTimer); say(''); await load();
+  trip = id; sharing.links([]); undo = []; seen = offer = null; openId = peek = picking = null; editing = false; tried.clear(); roads = []; roadTried = ''; saidOffline = false; clearTimeout(roadTimer); say(''); await load();
 }
 const say2 = t => { document.querySelectorAll('dialog[open]:not(#login)').forEach(d => d.close()); say(t); };
 function drawTrips() { $('trip-list').innerHTML = [...trips].sort((a, b) => b.at - a.at).map(t => `<li><button data-trip="${esc(t.id)}" aria-current="${t.id === trip}"><b>${esc(t.id === trip ? S.name : t.name)}</b><span class="sub">${t.id === trip ? S.stops.length : t.shops} shops${t.id === trip ? ', open now' : ''}</span></button></li>`).join(''); $('trip-name').value = S.name; $('b-deltrip').hidden = trips.length < 2; }
@@ -655,7 +654,7 @@ function wire() {
   $('tools').onclick = e => { if (e.target.id === 'b-day') openPlan(); if (e.target.id === 'b-replan') replan(); };
   const goBack = () => { if (undo.length) { tip = null; S = JSON.parse(undo.pop()); apply(); save(); draw(); show(); } }; $('btn-undo').onclick = goBack;
   const paste = () => { $('menu').close(); $('imp-msg').textContent = ''; $('dlg').showModal(); };
-  $('btn-copy').onclick = copy; $('btn-import').onclick = paste; $('imp-x').onclick = () => $('dlg').close();
+  $('btn-share').onclick = sharing.open; $('btn-import').onclick = paste; $('imp-x').onclick = () => $('dlg').close();
   $('listbar').onclick = $('listbox').onclick = e => { const id = e.target.id; if (id === 'b-news' || id === 'b-news2') review(); if (id === 'b-check') checkList(true); if (id === 'b-unfollow' || id === 'b-stoplist') change(() => { S.list = null; S.stops.forEach(s => s.lk = null); }, 'keep'); };
   $('listbox').addEventListener('submit', async e => { e.preventDefault(); const v = $('f-link').value.trim(); if (!v) return; $('f-msg').textContent = 'Reading the list…'; const bad = await follow(v); if (bad && $('f-msg')) $('f-msg').textContent = bad; });
   $('ch').onsubmit = e => { e.preventDefault(); applyNews(); };
@@ -733,7 +732,7 @@ let wired = false;
 async function load() {
   let here, j; const own = () => { try { here = JSON.parse(localStorage.getItem(lk())); } catch (e) { } if (!valid(here?.plan)) here = null; }; own();
   try { j = await api('plan?trip=' + trip); } catch (e) { if (e.status === 401) return login(); if (!here) return say('Can’t reach the server. Check your connection and reload.'); }
-  if (j) { google = j.google; left = j.left; trips = j.trips; if (j.trip !== trip) { trip = j.trip; own(); } }
+  if (j) { google = j.google; left = j.left; trips = j.trips; if (j.trip !== trip) { trip = j.trip; own(); } } sharing.links(j?.shares || []);
   try { localStorage.setItem(KEY + '-trip', trip); if (location.hash.slice(1) !== trip) history.replaceState(null, '', '#' + trip); } catch (e) { }
   try { const r = JSON.parse(localStorage.getItem(lk('-roads'))); if (r) roads = [Route.table(r.pts, r.dur)]; } catch (e) { }
   if (here && (!j || here.dirty)) { S = unpack(here.plan); rev = here.rev; dirty = here.dirty; }
