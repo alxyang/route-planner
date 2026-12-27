@@ -22,7 +22,8 @@ input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:28p
 input[type=checkbox]:checked{background:var(--ink);border-color:var(--ink)}input[type=checkbox]:checked::after{content:"";width:7px;height:12px;border:solid var(--bg);border-width:0 2.5px 2.5px 0;transform:translateY(-1px) rotate(45deg)}
 
 /* phone: the map stays put and the list slides over it */
-#map{position:fixed;inset:0 0 auto;height:var(--mh);background:var(--field);z-index:0}
+/* Google's script writes position:relative on it */
+#map{position:fixed!important;inset:0 0 auto;height:var(--mh);background:var(--field);z-index:0}
 .full{--mh:calc(100vh - 84px - var(--bar));--mh:calc(100dvh - 84px - var(--bar))}
 #panel{position:relative;margin-top:var(--mh);z-index:1}
 header{position:absolute;top:calc(-1*var(--mh) + max(10px,env(safe-area-inset-top,0px)));left:var(--side);right:var(--side);display:flex;justify-content:space-between;gap:12px;pointer-events:none}

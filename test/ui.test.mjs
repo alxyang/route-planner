@@ -4,7 +4,7 @@ import { start, fakeGoogle, everyDay } from './start.mjs';
 let pw; try { pw = createRequire(import.meta.url)('playwright'); } catch { pw = createRequire(execSync('npm root -g').toString().trim() + '/')('playwright'); }
 const [name = 'desk', w = 1280, h = 800, scheme = 'light'] = process.argv.slice(2), b = await pw.chromium.launch(process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: 'localhost' } } : {}), bad = [], stops = [];
 const GM = `(()=>{const on=globalThis.gm={markers:0,fits:0};class O{constructor(o={}){this.o=o;if(o.position){on.markers++}}setMap(m){if(!m&&this.o.position)on.markers--}addListener(n,f){if(this.constructor.name==='Map')on[n]=f}fitBounds(){on.fits++}setCenter(){}setZoom(){}extend(){}}
-class Map extends O{constructor(e){super();e.dataset.g=1}}window.google={maps:{Map,Marker:class extends O{},Polyline:class extends O{},LatLngBounds:class extends O{},SymbolPath:{CIRCLE:0}}};mapReady()})()`;
+class Map extends O{constructor(e){super();e.dataset.g=1;e.style.position='relative'}}window.google={maps:{Map,Marker:class extends O{},Polyline:class extends O{},LatLngBounds:class extends O{},SymbolPath:{CIRCLE:0}}};mapReady()})()`;
 async function device(url) {
   const x = await b.newContext({ viewport: { width: +w, height: +h }, colorScheme: scheme }); const p = await x.newPage(); p.setDefaultTimeout(8000);
   p.on('pageerror', e => bad.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/401|409|ERR_FAILED/.test(m.text())) bad.push(m.text()); });
@@ -29,7 +29,7 @@ try {
     await daySet(p, '#d-date', '2030-01-07'); await p.waitForFunction(() => /Closed on Monday/.test(document.querySelector('#list').textContent)); await daySet(p, '#d-date', '2030-01-08'); await p.waitForFunction(() => !/Closed on/.test(document.querySelector('#list').textContent));
     await p.locator('#list button', { hasText: 'Alpha' }).click(); await p.click('[data-act=edit]'); await p.fill('#e-close', '18:00'); await p.locator('#e-close').blur(); A.match(await p.locator('#list').textContent(), /–18:00 \(yours\)/); await synced(p, 'google');
     const disk = readFileSync(s.data + '/plan.json', 'utf8'); A.match(disk, /gid_alpha/); A.doesNotMatch(disk, /10\.79|106\.72|"shut"|"google"/, 'no Google data saved'); A.equal(device.osrm, undefined, 'Google positions never go to the road service');
-    const n = g.calls.details; await p.reload(); await p.waitForFunction(() => /–18:00 \(yours\)/.test(document.querySelector('#list').textContent) && window.gm?.markers === 3); A.equal(g.calls.details, n, 'reload uses the server’s cache'); A.equal((await names(p))[0], 'Beta');
+    const n = g.calls.details; await p.reload(); await p.waitForFunction(() => /–18:00 \(yours\)/.test(document.querySelector('#list').textContent) && window.gm?.markers === 3); A.ok(await p.evaluate(() => { const m = document.querySelector('#map').getBoundingClientRect(), n = document.querySelector('header').getBoundingClientRect(); return m.top === 0 && m.height > 200 && m.right === innerWidth && n.top < 40; }), 'the map stays behind the page'); A.equal(g.calls.details, n, 'reload uses the server’s cache'); A.equal((await names(p))[0], 'Beta');
     A.ok(await fits(p)); await shot(p, 'google');
   }
   { // without Google; two devices

@@ -113,7 +113,7 @@ function draw() {
   const p = plans[day], D = S.days[day], n = p.rows.length, togo = p.rows.filter(r => !r.stop.done).length;
   document.title = S.name; $('btn-trip').textContent = S.name;
   $('tabs').innerHTML = S.days.map((x, d) => `<button role="tab" id="tab-${d}" data-d="${d}" aria-selected="${d === day}">${esc(x.name)}</button>`).join('') + '<button id="b-day" aria-label="Add a day">+</button>';
-  $('btn-day').innerHTML = `<span><b>${D.date ? esc(longDay(D.date)) : 'Set the date'}</b><span class="sub">${n ? `${togo < n ? togo + ' of ' + n + ' shops to go' : n + (n === 1 ? ' shop' : ' shops')}, ${hhmm(p.rows[0].begin)}–${hhmm(p.finish)}, ${dur(p.travel)} of travel` : 'No shops on the route yet'}</span>${p.late ? `<span class="sub warn">${p.late} reached too late</span>` : ''}</span><span class="edge">Edit</span>`;
+  $('btn-day').innerHTML = `<span><b>${D.date ? esc(longDay(D.date)) : 'Set the date'}</b><span class="sub">${n ? `${togo < n ? togo + ' of ' + n + ' shops to go' : n + (n === 1 ? ' shop' : ' shops')}, ${hhmm(p.rows[0].begin)}–${hhmm(p.finish)}, ${dur(p.travel)} travel` : 'No shops on the route yet'}</span>${p.late ? `<span class="sub warn">${p.late} reached too late</span>` : ''}</span><span class="edge">Edit</span>`;
   $('btn-undo').disabled = !undo.length;
   const any = p.rows.some(r => r.stop.done);
   $('day-h').textContent = D.name;
@@ -208,7 +208,7 @@ const STYLE = () => night.matches ? [{ stylers: [{ saturation: -100 }] }, { elem
 async function googleMap(key) {
   window.gm_authFailure = () => say('Google refused the map key. Check that Maps JavaScript API is on and that the key allows this site’s address.');
   await new Promise((ok, no) => { window.mapReady = ok; script('https://maps.googleapis.com/maps/api/js?v=quarterly&loading=async&callback=mapReady&key=' + encodeURIComponent(key)).catch(no); });
-  const g = google_(), m = new g.Map($('map'), { center: { lat: 20, lng: 112 }, zoom: 3, styles: STYLE(), zoomControl: !phone.matches, fullscreenControl: false, mapTypeControl: false, streetViewControl: false, gestureHandling: 'greedy', clickableIcons: false });
+  const g = google_(), m = new g.Map($('map'), { center: { lat: 20, lng: 112 }, zoom: 3, styles: STYLE(), zoomControl: !phone.matches, cameraControl: false, fullscreenControl: false, mapTypeControl: false, streetViewControl: false, gestureHandling: 'greedy', clickableIcons: false });
   let on = []; m.addListener('click', e => clicked(e.latLng.lat(), e.latLng.lng()));
   return (pins, legs, pad) => {
     on.forEach(x => x.setMap(null)); on = [];
