@@ -1,6 +1,6 @@
 # Route planner
 
-Paste a list of shops and get the quickest order to visit them, reaching each one before it closes. One small Node server with no dependencies, for one person, behind a password. Trips are saved on the server, so every device shows the same ones. On an iPhone, open it in Safari and use **Share → Add to Home Screen**.
+Follow a shared Google Maps list, or paste shops, say when you're there, and get the quickest order to visit them, reaching each one before it closes. One small Node server with no dependencies, for one person, behind a password. Trips are saved on the server, so every device shows the same ones. On an iPhone, open it in Safari and use **Share → Add to Home Screen**.
 
 ## Deploy on Railway
 
@@ -38,12 +38,20 @@ node test/ui.test.mjs phone 390 844 dark    # browser checks, needs Playwright
 
 ## Layout
 
-- `server.mjs`: sign-in, the saved trips, one file each (the first is `plan.json`, the rest `trip-<id>.json`; a deleted one is renamed, not erased; each save names the version it replaces; a stale one is refused and the page asks which to keep), Google lookups.
+- `server.mjs`: sign-in, shared lists, the saved trips, one file each (the first is `plan.json`, the rest `trip-<id>.json`; a deleted one is renamed, not erased; each save names the version it replaces; a stale one is refused and the page asks which to keep), Google lookups.
 - `public/solver.js`: travel times, the schedule, the route search and the list parser.
 - `public/style.css`: black, white and one yellow, used only for the next shop. On a phone the list slides over a fixed map and the next shop stays at the bottom; a computer gets the same list beside the map.
 - `public/app.js`: the page. `/#<trip id>` opens a trip. A shop's `own` values are yours and are saved; Google's are laid over them and never saved.
 
-## Lists it reads
+## Following a Google Maps list
+
+Paste the link of a shared list into an empty trip (or into **Menu → Google Maps list** on any trip). The app reads it when you open the trip, come back to it, and every 10 minutes while it's open. When places were added or removed it says so and asks which to apply; nothing moves until you agree, and places you turn down aren't offered again. Notes from the list carry over by themselves.
+
+Google has no official way to read a shared list, so this uses the address Google's own share page loads, which could change without warning. If it does, the app says it can't read the list and leaves the routes alone. A list has to be shared by link.
+
+**Dates** holds your first day, the number of days and your free hours for each, with days off. Planning shares the shops out over those days by neighbourhood, keeps them off days they're closed, and says when they don't all fit.
+
+## Pasted lists it reads
 
 ```
 **Day 1**

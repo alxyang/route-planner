@@ -1,5 +1,5 @@
 import test from 'node:test'; import A from 'node:assert/strict'; import { readdirSync, readFileSync, writeFileSync } from 'node:fs'; import { join } from 'node:path';
-import { start, client, fakeGoogle, everyDay, dir } from './start.mjs';
+import { start, client, fakeGoogle, everyDay, dir, LIST } from './start.mjs';
 const plan = n => ({ v: 1, stops: [{ id: n }], days: [{}] });
 test('sign-in, CSRF, files and headers', async t => {
   const s = await start(); t.after(s.stop); const c = client(s.url);
@@ -41,4 +41,13 @@ test('Google hours: normalised, cached, capped, never written to disk', async t 
   A.equal((await c('/api/places/find', 'POST', { q: 'beta' })).status, 429); A.deepEqual([...g.calls.masks], ['places.id'], 'searches ask for IDs only, which is free'); A.equal((await c('/api/places/details', 'POST', { ids: ['../x'] })).status, 400);
   A.doesNotMatch(readdirSync(s.data).map(n => readFileSync(join(s.data, n), 'utf8')).join(), /UNIQUEADDR|10\.77123|Alpha/); A.doesNotMatch(JSON.stringify((await c('/api/plan')).body), /server-key/);
   await s.stop(); const s2 = await start({ ...g.env, GOOGLE_MONTHLY_LOOKUPS: '3' }, s.data); t.after(s2.stop); const c2 = client(s2.url); await c2.login(); A.equal((await c2('/api/plan')).body.left, 0, 'the count survives a restart');
+});
+test('shared lists: only Google links, news read as it is, odd answers never look like an empty list', async t => {
+  const g = await fakeGoogle(); t.after(g.stop); const s = await start(g.lists); t.after(s.stop); const c = client(s.url), get = b => c('/api/list', 'POST', b); A.equal((await get({ id: LIST })).status, 401); await c.login();
+  g.list.places = [{ key: '11', name: 'One', addr: '1 St', note: ' bags? ', lat: 25.05, lng: 121.52 }]; const r = await get({ link: 'https://maps.app.goo.gl/short1?g_st=i' }); A.equal(r.status, 200); A.deepEqual(r.body, { id: LIST, name: 'My list', whole: true, places: [{ key: '11:1', name: 'One', addr: '1 St', note: 'bags?', lat: 25.05, lng: 121.52 }] });
+  A.equal((await get({ link: `https://www.google.com/maps/placelists/list/${LIST}?x` })).body.id, LIST); A.equal((await get({ link: `https://www.google.com/maps/@24,120,9z/data=!4m2!11m1!2s${LIST}?entry=ttu` })).body.id, LIST); A.equal(g.calls.lists, 1, 'kept for two minutes');
+  for (const link of ['http://169.254.169.254/latest', 'https://evil.example/maps/placelists/list/' + LIST, 'https://maps.app.goo.gl/../x', 'https://www.google.com/maps/place/X/@1,2,3z', 'nonsense', '']) A.equal((await get({ link })).body.error, 'not_a_list', link); A.equal((await get({ id: '../../x' })).status, 400);
+  const s2 = await start(g.lists); t.after(s2.stop); const d = client(s2.url); await d.login(); const ask = () => d('/api/list', 'POST', { id: LIST });
+  for (const [set, code] of [[{ gone: true }, 'list_gone'], [{ gone: false, raw: '<html>sign in</html>' }, 'list_unreadable'], [{ raw: ")]}'\n[[1]]" }, 'list_unreadable']]) { Object.assign(g.list, set); A.equal((await ask()).body.error, code); }
+  Object.assign(g.list, { raw: '', missing: 3 }); A.equal((await ask()).body.whole, false, 'a part of a list is never taken for the whole');
 });

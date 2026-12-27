@@ -20,9 +20,11 @@ const fresh = (name = 'My trip') => ({ v: 1, name, stops: [], days: [newDay(1)],
 
 // ---- your data and Google's. A shop's `own` holds what you typed or looked up elsewhere, and is all that gets saved.
 // apply() lays Google's position and hours over it for the day's date. Hours and pins you set yourself win.
-const OWN = ['lat', 'lng', 'pin', 'open', 'close', 'src'], KEEP = ['id', 'name', 'addr', 'q', 'gid', 'nog', 'dwell', 'day', 'opt', 'done', 'skip', 'area', 'note', 'out'];
+const OWN = ['lat', 'lng', 'pin', 'open', 'close', 'src'], KEEP = ['id', 'name', 'addr', 'q', 'gid', 'nog', 'dwell', 'day', 'opt', 'done', 'skip', 'area', 'note', 'out', 'lk', 'ownNote'];
 const pack = () => ({ ...S, stops: S.stops.map(s => ({ ...Object.fromEntries(KEEP.filter(k => s[k] != null).map(k => [k, s[k]])), ...s.own })) });
 const unpack = p => ({ ...fresh(), ...p, stops: p.stops.map(s => ({ ...s, own: Object.fromEntries(OWN.map(k => [k, s[k] ?? null])) })) });
+const shortDay = iso => new Date(iso + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' });
+const dayName = d => S.days[d].date ? shortDay(S.days[d].date) : S.days[d].name;
 const longDay = iso => new Date(iso + 'T12:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
 function gHours(g, date) {
   if (date && date in g.dates) return { span: g.dates[date] };
@@ -31,18 +33,23 @@ function gHours(g, date) {
   const w = g.week.filter(Boolean), o = Math.max(...w.map(x => x[0])), c = Math.min(...w.map(x => x[1])); // no date: hours that hold every open day
   return { span: c > o ? [o, c] : w[0], anyDay: true };
 }
+// One shop on one day: hours, or why it can't be visited
+function hoursOn(s, d) {
+  const g = G.get(s.gid), date = S.days[d].date, own = { open: s.own.open, close: s.own.close, src: s.own.src };
+  if (s.out) return { ...own, shut: s.out }; if (!g || s.own.src === 'you') return own;
+  if (g.status === 'CLOSED_PERMANENTLY') return { ...own, shut: 'Google says it has closed for good' };
+  if (g.status === 'CLOSED_TEMPORARILY') return { ...own, shut: 'Google says it’s temporarily closed' };
+  const h = gHours(g, date); if (!h) return own;
+  return h.span ? { open: h.span[0], close: h.span[1], src: h.anyDay ? 'googleAny' : 'google' } : { ...own, shut: 'Closed on ' + longDay(date) };
+}
 function apply() {
   for (const s of S.stops) {
-    const g = G.get(s.gid), date = S.days[s.day].date; Object.assign(s, s.own, { shut: s.out || '', off: '' }); if (!g) continue;
+    const g = G.get(s.gid); Object.assign(s, s.own, { shut: '', off: '' }, hoursOn(s, s.day)); if (!g) continue;
     if (s.own.pin !== 'y' && g.lat != null) Object.assign(s, { lat: g.lat, lng: g.lng, pin: 'g' });
-    if (s.own.src === 'you') continue;
-    if (g.status === 'CLOSED_PERMANENTLY') s.shut = s.out || 'Google says it has closed for good';
-    else if (g.status === 'CLOSED_TEMPORARILY') s.shut = s.out || 'Google says it’s temporarily closed';
-    if (!date && g.week) s.off = g.week.map((h, i) => h ? '' : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][i]).filter(Boolean).join(', ');
-    const h = gHours(g, date); if (!h) continue;
-    if (h.span) Object.assign(s, { open: h.span[0], close: h.span[1], src: h.anyDay ? 'googleAny' : 'google' }); else s.shut = s.shut || 'Closed on ' + longDay(date);
+    if (s.own.src !== 'you' && !S.days[s.day].date && g.week) s.off = g.week.map((h, i) => h ? '' : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][i]).filter(Boolean).join(', ');
   }
 }
+const over = D => !!D.date && D.date < today(), free = d => !S.days[d].off && !over(S.days[d]);
 const held = d => google && !tried.has(d) && act(d).some(s => s.gid && !G.has(s.gid)); // hours still to come: leave its order alone
 
 // ---- planning
@@ -53,13 +60,17 @@ function evalDay(d) {
   const b = Route.schedule(rest, D.start, S.set, roads, from);
   return { rows: [...a.rows, ...b.rows], travel: a.travel + b.travel, late: b.late, finish: b.finish, skipped: o.filter(s => (s.skip || s.shut) && !s.done), last: from && from.at };
 }
-function optimise() {
+function optimise(all = false) { // all: share every shop still to visit out over the free days
+  const cross = all || S.set.cross;
   const hold = S.days.map((_, d) => held(d)); S.stops.forEach(s => { if (!hold[s.day]) s.skip = false; });
+  if (all) { const to = S.days.findIndex((_, d) => free(d)); S.stops.forEach(s => { if (!s.done && !free(s.day)) s.day = to; }); S.order = S.days.map((_, d) => [...S.order[d].filter(id => S.stops.some(s => s.id === id && s.day === d)), ...act(d).filter(s => !S.order[d].includes(s.id)).map(s => s.id)]); apply(); }
+  const can = s => cross ? S.days.some((_, d) => free(d) && !hoursOn(s, d).shut) : !s.shut;
   for (let pass = 0; pass < 2; pass++) {
-    const days = S.days.map((D, d) => { const o = ordered(d).filter(placed), done = o.filter(s => s.done), rest = hold[d] ? [] : o.filter(s => !s.done && !s.skip && !s.shut);
-      return { start: D.start, end: D.end, first: D.first, stops: rest, done, from: done.length ? { stop: done[done.length - 1], at: D.at ?? Route.schedule(done, D.start, S.set, roads).finish } : null }; });
-    const r = Route.solve(days, S.set, roads, { cross: S.set.cross && !hold.some(Boolean) });
-    r.orders.forEach((o, d) => { o.forEach(s => s.day = d); });
+    const days = S.days.map((D, d) => { const o = ordered(d).filter(placed), done = o.filter(s => s.done), rest = hold[d] ? [] : o.filter(s => !s.done && !s.skip && can(s));
+      if (cross) rest.forEach(s => s.on = S.days.map((_, k) => { const h = hoursOn(s, k); return h.shut ? null : [h.open, h.close]; })); else rest.forEach(s => delete s.on);
+      return { fixed: !free(d), start: D.start, end: D.end, first: D.first, stops: rest, done, from: done.length ? { stop: done[done.length - 1], at: D.at ?? Route.schedule(done, D.start, S.set, roads).finish } : null }; });
+    const r = Route.solve(days, S.set, roads, { cross: cross && !hold.some(Boolean), balance: all, iters: all ? 120000 : 0 });
+    r.orders.forEach((o, d) => { o.forEach(s => { if (s.day !== d) S.days.forEach(D => { if (D.first === s.id) D.first = null; }); s.day = d; }); }); if (cross) apply();
     r.orders.forEach((o, d) => { if (hold[d]) return; const got = new Set([...days[d].done, ...o].map(s => s.id)); S.order[d] = [...got, ...act(d).filter(s => !got.has(s.id)).map(s => s.id)]; });
     // optional shops give way when they would be reached too late or run past the end of the day
     let cut = 0; S.days.forEach((D, d) => !hold[d] && evalDay(d).rows.forEach(r => { if (r.stop.opt && !r.stop.done && (r.over > 0 || r.leave > D.end)) { r.stop.skip = true; cut++; } }));
@@ -100,10 +111,11 @@ function conflict(j) { asking = true; const end = f => () => { asking = false; s
 async function refresh() { // coming back to the page: pick up what another device saved
   if (document.hidden || writing || asking || $('login').open) return;
   if (dirty) return push();
-  try { const j = await api('plan?trip=' + trip); left = j.left; trips = j.trips; if (j.trip !== trip) return go(j.trip); if (j.rev !== rev && !dirty && !document.activeElement?.closest?.('.edit,dialog')) take(j); } catch (e) { if (e.status === 401) login(); }
+  try { const j = await api('plan?trip=' + trip); left = j.left; trips = j.trips; if (j.trip !== trip) return go(j.trip); if (j.rev !== rev && !dirty && !document.activeElement?.closest?.('.edit,dialog')) take(j); checkList(); } catch (e) { if (e.status === 401) login(); }
 }
 function login() { if (!$('login').open) $('login').showModal(); }
 
+function brief(t) { say(t); setTimeout(() => { if ($('msg').textContent === t) say(''); }, 8000); }
 function say(t, acts = []) { const m = $('msg'); m.hidden = !t; m.textContent = t; acts.forEach(([l, f]) => { const b = document.createElement('button'); b.textContent = l; b.onclick = f; m.append(document.createElement('br'), b); }); }
 
 // ---- drawing
@@ -112,17 +124,17 @@ function draw() {
   day = Math.min(day, S.days.length - 1); plans = S.days.map((_, d) => evalDay(d));
   const p = plans[day], D = S.days[day], n = p.rows.length, togo = p.rows.filter(r => !r.stop.done).length;
   document.title = S.name; $('btn-trip').textContent = S.name;
-  $('tabs').innerHTML = S.days.map((x, d) => `<button role="tab" id="tab-${d}" data-d="${d}" aria-selected="${d === day}">${esc(x.name)}</button>`).join('') + '<button id="b-day" aria-label="Add a day">+</button>';
-  $('btn-day').innerHTML = `<span><b>${D.date ? esc(longDay(D.date)) : 'Set the date'}</b><span class="sub">${n ? `${togo < n ? togo + ' of ' + n + ' shops to go' : n + (n === 1 ? ' shop' : ' shops')}, ${hhmm(p.rows[0].begin)}–${hhmm(p.finish)}, ${dur(p.travel)} travel` : 'No shops on the route yet'}</span>${p.late ? `<span class="sub warn">${p.late} reached too late</span>` : ''}</span><span class="edge">Edit</span>`;
+  $('tabs').innerHTML = S.days.map((x, d) => `<button role="tab" id="tab-${d}" data-d="${d}" aria-selected="${d === day}">${esc(x.date ? shortDay(x.date) : x.name)}</button>`).join('') + '<button id="b-day" aria-haspopup="dialog">Dates</button>';
+  $('btn-day').innerHTML = `<span><b>${D.date ? esc(longDay(D.date)) : esc(D.name)}</b><span class="sub">${n ? `${togo < n ? togo + ' of ' + n + ' shops to go' : n + (n === 1 ? ' shop' : ' shops')}, ${hhmm(p.rows[0].begin)}–${hhmm(p.finish)}, ${dur(p.travel)} travel` : D.off ? 'Day off' : 'No shops on the route yet'}</span>${n && togo && p.finish > D.end + 1 ? `<span class="sub warn">Runs ${dur(p.finish - D.end)} past ${hhmm(D.end)}</span>` : ''}${p.late ? `<span class="sub warn">${p.late} reached too late</span>` : ''}</span><span class="edge">Edit</span>`;
+  $('when').innerHTML = S.stops.length && !S.days.some(x => x.date) ? '<span><b>When are you there?</b> Set your dates and free hours.</span><button id="b-when">Set dates</button>' : '';
   $('btn-undo').disabled = !undo.length;
   const any = p.rows.some(r => r.stop.done);
   $('day-h').textContent = D.name;
   $('bar').innerHTML = `<label for="d-date" class="wide">Date<input type="date" id="d-date" value="${esc(D.date || '')}"></label><label for="d-start">Start<input type="time" id="d-start" value="${hhmm(D.start)}"></label><label for="d-end">Be done by<input type="time" id="d-end" value="${hhmm(D.end)}"></label>
     <label for="d-first" class="wide">First shop<select id="d-first"><option value="">Best choice</option>${ordered(day).filter(placed).map(s => `<option value="${esc(s.id)}"${s.id === D.first ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
-    ${any ? `<label for="d-at">Leaving last ticked shop at<input type="time" id="d-at" value="${hhmm(p.last)}"></label><button id="b-now">It’s that time now</button>` : ''}
-    ${!act(day).length && S.days.length > 1 ? '<button id="b-noday" class="wide">Remove this day</button>' : ''}`;
+    ${any ? `<label for="d-at">Leaving last ticked shop at<input type="time" id="d-at" value="${hhmm(p.last)}"></label><button id="b-now">It’s that time now</button>` : ''}`;
   $('again').innerHTML = S.manual ? '<button id="b-opt">Find the best order again</button>' : '';
-  drawGoogle(); drawLost(); drawList(p); drawLinks(p); drawMap(p); drawNext(p);
+  drawFollow(); drawGoogle(); drawLost(); drawList(p); drawLinks(p); drawMap(p); drawNext(p);
   const st = S.set; $('s-traffic').value = st.traffic; $('s-walk').value = st.maxWalk; $('s-mode').value = st.mode; $('s-pickup').value = st.pickup; $('s-cross').checked = st.cross;
   for (const id of ['s-traffic', 's-pickup']) $(id).parentElement.hidden = st.mode === 'transit';
 }
@@ -245,16 +257,16 @@ function drawGoogle() {
 }
 // After new facts arrive: re-plan if they matter, save only a real change
 function settle() { const was = JSON.stringify(pack()); apply(); if (!S.manual) optimise(); if (JSON.stringify(pack()) !== was) save(); redraw(); }
-async function show() { // the day on screen: fetch what Google knows about its linked shops
+async function show(every) { // the day on screen: fetch what Google knows about its linked shops
   if (!google) return;
-  const days = S.set.cross ? S.days.map((_, d) => d) : [day];
+  const days = every || S.set.cross ? S.days.map((_, d) => d) : [day];
   for (const d of days) {
     if (tried.has(d)) continue; const ids = act(d).map(s => s.gid).filter(x => x && !G.has(x));
     if (ids.length) {
       busy = 'Getting hours from Google…'; drawGoogle(); drawLost(); const mine = S;
       try { const r = await api('places/details', 'POST', { ids }); r.places.forEach(p => G.set(p.id, p)); left = r.left; if (r.error) say(why(r.error)); }
       catch (e) { if (e.status === 401) { busy = ''; return login(); } say(why(e.code)); }
-      busy = ''; if (mine !== S) return show();
+      busy = ''; if (mine !== S) return show(every);
     }
     tried.add(d); settle(); drawGoogle(); drawLost();
   }
@@ -263,12 +275,132 @@ async function link(list) { // match shops to Google places
   if (busy) return; const found = []; let error = '';
   for (const [i, s] of list.entries()) {
     busy = `Finding ${i + 1} of ${list.length} on Google: ${s.name}`; drawGoogle(); drawLost();
-    const near = S.stops.find(x => x !== s && placed(x));
-    try { const r = await api('places/find', 'POST', { q: s.q, near: near && { lat: near.lat, lng: near.lng } }); left = r.left; if (r.place) { G.set(r.place.id, r.place); found.push([s.id, r.place.id]); } }
+    const near = placed(s) ? s : S.stops.find(x => x !== s && placed(x)), at = near && { lat: near.lat, lng: near.lng };
+    try { let r = await api('places/find', 'POST', { q: s.q, near: at });
+      if (s.lk && placed(s)) { const off = p => !p || p.lat == null || Route.metres(p, s) > 120; if (off(r.place) && s.q !== s.name) r = await api('places/find', 'POST', { q: s.name, near: at }); if (off(r.place)) r.place = null; } // somewhere else: not this shop
+      left = r.left; if (r.place) { G.set(r.place.id, r.place); found.push([s.id, r.place.id]); } }
     catch (e) { if (e.status === 401) { login(); } if (e.code === 'cap') left = 0; error = e.code; if (e.code !== 'gone') break; }
   }
   busy = ''; if (found.length) change(() => found.forEach(([id, gid]) => { const s = S.stops.find(x => x.id === id); if (s) s.gid = gid; })); else { drawGoogle(); drawLost(); }
   say((error ? why(error) + ' ' : '') + `Matched ${found.length} of ${list.length}. Open a shop to check Google has the right one.`);
+}
+
+// ---- your dates and free hours
+let draft = null;
+const addDays = (iso, n) => { const x = new Date(iso + 'T12:00'); x.setDate(x.getDate() + n); return x.toLocaleDateString('en-CA'); };
+function openPlan() {
+  document.querySelectorAll('dialog[open]:not(#login)').forEach(d => d.close());
+  draft = S.days.map(D => ({ start: D.start, end: D.end, off: !!D.off })); $('p-date').value = S.days[0].date || ''; $('p-n').value = draft.length; $('p-from').value = hhmm(draft[0].start); $('p-to').value = hhmm(draft[0].end); $('p-msg').textContent = '';
+  drawPlan(); $('plan').showModal();
+}
+function drawPlan() {
+  const d0 = $('p-date').value;
+  $('p-days').innerHTML = draft.map((D, i) => { const n = d0 ? shortDay(addDays(d0, i)) : 'Day ' + (i + 1); return `<li><input type="checkbox" id="p-f${i}" data-i="${i}" data-f="on" aria-label="Free on ${esc(n)}"${D.off ? '' : ' checked'}><label for="p-f${i}">${esc(n)}</label>${D.off ? '<span class="sub">Day off</span>' : `<input type="time" id="p-s${i}" data-i="${i}" data-f="start" aria-label="${esc(n)}, from" value="${hhmm(D.start)}"><input type="time" id="p-e${i}" data-i="${i}" data-f="end" aria-label="${esc(n)}, until" value="${hhmm(D.end)}">`}</li>`; }).join('');
+}
+function planEdit(e) {
+  const t = e.target, D = draft[t.dataset.i]; $('p-msg').textContent = '';
+  if (t.id === 'p-n') { const n = Math.min(21, Math.max(1, Math.round(+t.value) || 1)); t.value = n; while (draft.length < n) draft.push({ start: mins($('p-from').value) ?? 600, end: mins($('p-to').value) ?? 1260, off: false }); draft.length = n; }
+  else if (t.id === 'p-from' || t.id === 'p-to') { const v = mins(t.value); if (v != null) draft.forEach(x => x[t.id === 'p-from' ? 'start' : 'end'] = v); }
+  else if (t.dataset.f === 'on') D.off = !t.checked; else if (D) { const v = mins(t.value); if (v != null) D[t.dataset.f] = v; }
+  drawPlan(); if (t.dataset.i) $(t.id)?.focus({ preventScroll: true });
+}
+async function submitPlan(e) {
+  e.preventDefault(); const d0 = $('p-date').value || null, bad = m => { $('p-msg').textContent = m; }, seenDay = S.stops.reduce((m, s) => s.done ? Math.max(m, s.day + 1) : m, 0);
+  if (draft.some(D => !D.off && D.end <= D.start)) return bad('Each day has to end after it starts.');
+  if (!draft.some((D, i) => !D.off && !(d0 && addDays(d0, i) < today()))) return bad(d0 && addDays(d0, draft.length - 1) < today() ? 'Those dates are already over.' : 'Keep at least one day free.');
+  if (draft.length < seenDay) return bad(`You’ve already ticked shops on day ${seenDay}, so keep at least ${seenDay} days.`);
+  const n = draft.length; $('plan').close();
+  change(() => {
+    S.days = draft.map((D, i) => { const date = d0 ? addDays(d0, i) : null, o = S.days[i] || newDay(i + 1); return { ...o, start: D.start, end: D.end, off: D.off || undefined, date, at: o.date === date ? o.at : null }; });
+    S.order.length = S.orig.length = Math.min(n, S.order.length); while (S.order.length < n) { S.order.push([]); S.orig.push([]); }
+    S.stops.forEach(s => { if (s.day >= n) { s.day = n - 1; S.orig[n - 1].push(s.id); } }); day = Math.max(0, S.days.findIndex((_, d) => free(d))); openId = peek = null;
+  }, 'keep');
+  await planDays();
+}
+async function planDays() {
+  const mine = trip; say('Planning your days…'); while (busy) await pause(200); if (mine !== trip) return; await show(true); if (mine !== trip) return;
+  S.manual = false; S.days.forEach(D => D.first = null); optimise(true); S.orig = S.order.map(o => o.slice()); save(); draw(); wantRoads();
+  const late = plans.map((p, d) => [d, Math.max(p.rows.some(r => !r.stop.done) ? p.finish - S.days[d].end : 0, p.late ? 1 : 0)]).filter(x => x[1] > 1 || plans[x[0]].late), n = S.stops.filter(s => !s.done && placed(s) && !s.shut).length, used = plans.filter(p => p.rows.some(r => !r.stop.done)).length;
+  (late.length ? say : brief)(`Planned ${count(n, n === 1 ? 'shop' : 'shops')} over ${count(used, used === 1 ? 'day' : 'days')}.` + (late.length ? ` That’s more than fits: ${late.map(([d]) => dayName(d)).join(', ')} ${late.length > 1 ? 'run' : 'runs'} over. Add a day, free up more time, or mark some shops optional.` : ''));
+}
+
+// ---- following a shared Google Maps list. S.list remembers every place already dealt with (`known`: its key and note), so only news is reported.
+const LISTWHY = { list_gone: 'Google Maps doesn’t show this list any more. Check that it’s still shared.', list_unreadable: 'Google changed how lists work, so this app can’t read yours right now. Your routes are untouched.', list_unreachable: 'Couldn’t reach Google Maps. Try again in a minute.', not_a_list: 'That link isn’t a shared Google Maps list.', offline: 'No connection, so your list couldn’t be checked.' };
+const FAR = 30000, norm = s => s.toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, '');
+let seen = null, checking = false; // the list as Google shows it now
+const mid = l => { const m = k => { const v = l.map(x => x[k]).sort((a, b) => a - b); return v[v.length >> 1]; }; return l.length ? { lat: m('lat'), lng: m('lng') } : null; };
+function news() {
+  if (!S?.list || !seen || seen.id !== S.list.id) return null;
+  const now = new Map(seen.places.map(p => [p.key, p])), added = [...now.values()].filter(p => !(p.key in S.list.known)), gone = seen.whole ? S.stops.filter(s => s.lk && !now.has(s.lk)) : [];
+  return added.length || gone.length ? { added, gone } : null;
+}
+async function checkList(fresh) {
+  if (!S?.list || checking || !$('changes') || $('changes').open) return; const mine = trip, id = S.list.id; checking = true; drawFollow();
+  try {
+    const v = await api('list', 'POST', { id, fresh }); if (mine !== trip || S?.list?.id !== id) return; seen = { ...v, at: new Date() };
+    // notes changed on Google Maps carry over by themselves, unless you wrote your own here
+    const turned = v.places.filter(p => p.key in S.list.known && S.list.known[p.key] !== p.note);
+    if (turned.length || S.list.name !== v.name) { S.list = { ...S.list, name: v.name, known: { ...S.list.known, ...Object.fromEntries(turned.map(p => [p.key, p.note])) } };
+      turned.forEach(p => { const s = S.stops.find(x => x.lk === p.key); if (s && !s.ownNote) s.note = p.note || null; }); save(); redraw(); }
+  } catch (e) { if (mine === trip) { if (e.status === 401) login(); else seen = { ...(seen?.id === id ? seen : { id, places: [], whole: false, none: true }), error: LISTWHY[e.code] || LISTWHY.list_unreachable, code: e.code }; } }
+  finally { checking = false; drawFollow(); }
+}
+const count = (n, w) => n + ' ' + w;
+function drawFollow() {
+  const n = seen?.none ? null : news(), L = S.list, lost = L && seen?.id === L.id && seen.code === 'list_gone';
+  $('listbar').innerHTML = n ? `<span><b>Your Google Maps list changed.</b> ${[n.added.length && count(n.added.length, 'new'), n.gone.length && count(n.gone.length, 'removed')].filter(Boolean).join(', ')}.</span><button id="b-news">Review</button>` : lost ? `<span>${esc(seen.error)}</span><button id="b-stoplist">OK, stop checking</button>` : '';
+  const t = checking ? 'Checking…' : seen?.id === L?.id && seen?.error ? seen.error : n ? 'It has changes to review.' : seen?.id === L?.id && seen?.at ? `Up to date, checked at ${hhmm(seen.at.getHours() * 60 + seen.at.getMinutes())}.` : 'Not checked yet.';
+  if (!$('listbox').contains(document.activeElement) || L) $('listbox').innerHTML = L ? `<p><b>${esc(L.name)}</b><span class="sub">${esc(t)}</span></p><div class="acts">${n ? '<button id="b-news2" class="main">Review changes</button>' : `<button id="b-check"${checking ? ' disabled' : ''}>Check now</button>`}<a class="go" target="_blank" rel="noopener" href="https://www.google.com/maps/placelists/list/${encodeURIComponent(L.id)}">Open list</a><button id="b-unfollow">Stop following</button></div>`
+    : '<p class="sub">Plan this trip from a shared list, and hear about it when the list changes.</p><form id="follow" class="inline"><label for="f-link">Link to the list<input id="f-link" type="url" inputmode="url" placeholder="https://maps.app.goo.gl/…" autocomplete="off"></label><button type="submit">Follow</button></form><p id="f-msg" class="sub warn"></p>';
+}
+async function follow(link) { // returns what went wrong, or nothing
+  const mine = trip; let v; try { v = await api('list', 'POST', { link, fresh: true }); } catch (e) { return e.status === 401 ? 'Sign in again first.' : LISTWHY[e.code] || LISTWHY.list_unreachable; }
+  if (mine !== trip) return; if (!v.places.length) return 'That list has no places in it yet.';
+  change(() => { // shops already here that are on the list are matched up, not added twice
+    S.list = { id: v.id, name: v.name, known: {} }; S.stops.forEach(s => s.lk = null);
+    for (const p of v.places) { const a = norm(p.name), s = S.stops.find(x => !x.lk && (norm(x.name) === a || placed(x) && Route.metres(x, p) < 150 && (a.includes(norm(x.name)) || norm(x.name).includes(a)) && norm(x.name))); if (s) { s.lk = p.key; S.list.known[p.key] = p.note; if (!s.note && p.note) s.note = p.note; } }
+    if (S.name === 'My trip' && !S.stops.length) S.name = v.name.slice(0, 60);
+  }, 'keep');
+  seen = { ...v, at: new Date() }; draw(); document.querySelectorAll('dialog[open]').forEach(d => d.close()); if (news()) review(); else say('Following your list. It matches this trip already.');
+}
+let offer = null;
+function review() {
+  const n = news(); if (!n) return; offer = n; const first = !S.stops.length, c = mid(first ? n.added : S.stops.filter(placed)); $('menu').close();
+  const item = (k, i, on, name, sub) => `<label class="check"><input type="checkbox" id="ch-${k}${i}" data-k="${k}" data-i="${i}"${on ? ' checked' : ''}><span><b>${esc(name)}</b>${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</span></label>`;
+  const add = n.added.map((p, i) => { const far = c ? Route.metres(p, c) : 0, by = !first && far < FAR && home(p); return [far >= FAR, item('a', i, far < FAR, p.name, [far >= FAR ? `${Math.round(far / 1000)} km from the rest` : by ? [dayName(by.day), by.area].filter(Boolean).join(', ') : '', p.note && `“${p.note}”`].filter(Boolean).join(' · '))]; });
+  $('ch-h').textContent = first ? 'Plan from your list' : 'Your list changed'; $('ch-go').textContent = first ? 'Next: your dates' : 'Update routes';
+  $('ch-body').innerHTML = (add.length ? `<h3>${first ? 'Places' : 'New'}</h3>${add.sort((a, b) => a[0] - b[0]).map(x => x[1]).join('')}` : '') + (n.gone.length ? `<h3>No longer on the list: take off the route</h3>${n.gone.map((s, i) => item('g', i, !s.done, s.name, s.done ? 'You’ve already been' : dayName(s.day))).join('')}` : '');
+  $('ch-note').textContent = add.length ? 'Places you leave unticked stay off the route, and you won’t be asked about them again.' : 'Shops you leave unticked stay on the route.'; $('changes').showModal();
+}
+// Where a new shop belongs: with its nearest neighbour, on a day that isn't over
+function home(p) {
+  const open = S.days.map((D, d) => !(D.date && D.date < today()) && (!act(d).length || act(d).some(s => !s.done))), l = S.stops.filter(s => placed(s) && open[s.day]), near = l.sort((a, b) => Route.metres(a, p) - Route.metres(b, p))[0];
+  return { near, day: near ? near.day : Math.max(0, open.indexOf(true)), area: near && Route.metres(near, p) < 800 && near.area || /([^,\d]+) District\b/.exec(p.addr)?.[1].trim() || null };
+}
+// Splits a new trip into days: one route through everything, cut near even lengths where the gap between shops is widest
+function splitDays(stops, k) {
+  const o = Route.solve([{ start: 0, end: 1e6, first: null, stops: stops.map(s => ({ ...s, open: 0, close: 1e6, ref: s })) }], S.set, []).orders[0], cuts = [0], n = o.length;
+  for (let i = 1; i < k; i++) { const c = Math.round(i * n / k), w = Math.floor(n / k / 5); let b = c, g = -1; for (let j = Math.max(cuts[i - 1] + 1, c - w); j <= Math.min(n - 1, c + w); j++) { const m = Route.metres(o[j - 1], o[j]); if (m > g) { g = m; b = j; } } cuts.push(b); }
+  o.forEach((x, i) => x.ref.day = cuts.filter(c => c <= i).length - 1);
+}
+function applyNews() {
+  const n = offer, on = (k, i) => $(`ch-${k}${i}`).checked, first = !S.stops.length, fresh = []; $('changes').close(); if (!n) return; offer = null;
+  const goneOn = n.gone.map((_, i) => on('g', i)), addOn = n.added.map((_, i) => on('a', i));
+  change(() => {
+    const known = { ...S.list.known }; S.list = { ...S.list, known };
+    n.gone.forEach((g, i) => { const s = S.stops.find(x => x.id === g.id); delete known[g.lk]; if (!s) return; if (!goneOn[i]) { s.lk = null; return; } S.stops = S.stops.filter(x => x !== s); S.days.forEach(d => { if (d.first === s.id) d.first = null; }); });
+    n.added.forEach((p, i) => { known[p.key] = p.note; if (!addOn[i]) return;
+      const h = home(p), a = h.near?.own.src === 'assumed' ? h.near.own : { open: 600, close: 1260 };
+      fresh.push({ id: uid(), name: p.name, addr: p.addr, q: p.addr ? p.name + ', ' + p.addr : p.name, lk: p.key, note: p.note || null, area: h.area, day: h.day, dwell: h.near?.dwell ?? 15, opt: false, done: false, own: { lat: p.lat, lng: p.lng, pin: 'h', open: a.open, close: a.close, src: 'assumed' } }); });
+    if (first && fresh.length) { const c = Math.ceil(fresh.length / 18); while (S.days.length < c) S.days.push(newDay(S.days.length + 1)); S.days.length = c; S.order = S.days.map(() => []); fresh.forEach(s => Object.assign(s, s.own)); splitDays(fresh, c); S.orig = S.days.map(() => []); }
+    S.stops.push(...fresh); fresh.forEach(s => S.orig[s.day].push(s.id)); tried.clear(); day = first ? 0 : fresh.length ? fresh[0].day : day; openId = peek = null;
+  }, 'force');
+  const did = [addOn.filter(Boolean).length && 'added ' + addOn.filter(Boolean).length, goneOn.filter(Boolean).length && 'removed ' + goneOn.filter(Boolean).length].filter(Boolean).join(' and '); say(did ? `Routes updated: ${did}.` : 'Your routes stay as they are.');
+  if (first && fresh.length) openPlan();
+  const mine = trip, ids = new Set(fresh.map(s => s.id)), then = async () => { await show(!first); if (first || mine !== trip) return; // a new shop shut on its neighbour's day goes to the nearest day it's open
+    const bad = S.stops.filter(s => ids.has(s.id) && !s.done && s.shut).map(s => [s.id, S.days.map((_, d) => d).filter(d => free(d) && !hoursOn(s, d).shut).map(d => [d, Math.min(1e6, ...act(d).filter(x => x !== s && placed(x)).map(x => Route.metres(x, s)))]).sort((a, b) => a[1] - b[1])[0]?.[0]]).filter(x => x[1] != null);
+    if (bad.length) change(() => bad.forEach(([id, d]) => { const s = S.stops.find(x => x.id === id); s.day = d; S.orig.forEach((o, i) => S.orig[i] = o.filter(x => x !== id)); S.orig[d].push(id); }), 'force'); };
+  if (fresh.length && google && left) link(S.stops.filter(s => ids.has(s.id))).then(then); else then();
 }
 
 // ---- live lookups: addresses from OpenStreetMap's Nominatim, road times from OSRM
@@ -342,7 +474,7 @@ async function copy() {
 async function go(id) { // open another trip, once this one's changes are safe
   if (asking) return say2('Choose which version of this trip to keep first.');
   if (S && id !== trip) { clearTimeout(timer); await push(); if (asking) return; keepLocal(); }
-  trip = id; undo = []; openId = peek = picking = null; editing = false; tried.clear(); roads = []; roadTried = ''; saidOffline = false; clearTimeout(roadTimer); say(''); await load();
+  trip = id; undo = []; seen = offer = null; openId = peek = picking = null; editing = false; tried.clear(); roads = []; roadTried = ''; saidOffline = false; clearTimeout(roadTimer); say(''); await load();
 }
 const say2 = t => { document.querySelectorAll('dialog[open]:not(#login)').forEach(d => d.close()); say(t); };
 function drawTrips() { $('trip-list').innerHTML = [...trips].sort((a, b) => b.at - a.at).map(t => `<li><button data-trip="${esc(t.id)}" aria-current="${t.id === trip}"><b>${esc(t.id === trip ? S.name : t.name)}</b><span class="sub">${t.id === trip ? S.stops.length : t.shops} shops${t.id === trip ? ', open now' : ''}</span></button></li>`).join(''); $('trip-name').value = S.name; $('b-deltrip').hidden = trips.length < 2; }
@@ -363,17 +495,23 @@ function visit(id, on) { change(() => { const D = S.days[day], s = S.stops.find(
   const o = S.order[day], dn = o.filter(k => k !== id && S.stops.find(x => x.id === k)?.done); S.order[day] = [...dn, ...(on ? [id] : []), ...o.filter(k => !dn.includes(k) && (!on || k !== id))]; }); }
 function wire() {
   document.querySelectorAll('dialog:not(#login)').forEach(d => d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); }));
-  $('btn-trip').onclick = () => { drawTrips(); $('trips').showModal(); }; $('btn-menu').onclick = () => $('menu').showModal(); $('btn-day').onclick = () => $('dayd').showModal();
+  $('btn-trip').onclick = () => { drawTrips(); $('trips').showModal(); }; $('btn-menu').onclick = () => $('menu').showModal(); $('btn-day').onclick = () => $('dayd').showModal(); $('when').onclick = e => { if (e.target.id === 'b-when') openPlan(); }; $('pl').onsubmit = submitPlan; $('pl').addEventListener('change', planEdit);
   $('trip-list').onclick = e => { const b = e.target.closest('[data-trip]'); if (b) { $('trips').close(); if (b.dataset.trip !== trip) go(b.dataset.trip); } };
   $('trip-new').onsubmit = e => { e.preventDefault(); const v = $('new-name').value.trim(); if (v) { $('new-name').value = ''; newTrip(v); } };
   $('trip-name').onchange = e => { const v = e.target.value.trim(); if (v) change(() => S.name = v, 'keep'); drawTrips(); }; $('b-deltrip').onclick = deleteTrip;
   $('grab').onclick = () => mapSize(!document.body.classList.contains('full')); phone.addEventListener('change', () => { frame = ''; draw(); });
   $('tabs').onclick = e => { const b = e.target.closest('[data-d]'); if (b) { day = +b.dataset.d; openId = peek = picking = null; editing = false; draw(); $('tab-' + day).focus({ preventScroll: true }); show(); return; }
-    if (e.target.id === 'b-day') change(() => { S.days.push(newDay(S.days.length + 1)); S.order.push([]); S.orig.push([]); day = S.days.length - 1; openId = null; }, 'keep'); };
+    if (e.target.id === 'b-day') openPlan(); };
   $('btn-undo').onclick = () => { if (undo.length) { S = JSON.parse(undo.pop()); apply(); save(); draw(); show(); } };
   const paste = () => { $('menu').close(); $('imp-msg').textContent = ''; $('dlg').showModal(); };
   $('btn-copy').onclick = copy; $('btn-import').onclick = paste; $('imp-x').onclick = () => $('dlg').close();
-  $('imp').onsubmit = e => { e.preventDefault(); if (bring($('txt').value, e.submitter?.value || 'replace')) { $('txt').value = ''; $('dlg').close(); } else $('imp-msg').textContent = 'No shops found. Put one per line, or paste Google Maps links.'; };
+  $('listbar').onclick = $('listbox').onclick = e => { const id = e.target.id; if (id === 'b-news' || id === 'b-news2') review(); if (id === 'b-check') checkList(true); if (id === 'b-unfollow' || id === 'b-stoplist') change(() => { S.list = null; S.stops.forEach(s => s.lk = null); }, 'keep'); };
+  $('listbox').addEventListener('submit', async e => { e.preventDefault(); const v = $('f-link').value.trim(); if (!v) return; $('f-msg').textContent = 'Reading the list…'; const bad = await follow(v); if (bad && $('f-msg')) $('f-msg').textContent = bad; });
+  $('ch').onsubmit = e => { e.preventDefault(); applyNews(); };
+  setInterval(() => { if (!document.hidden) checkList(); }, 10 * 60e3);
+  $('imp').onsubmit = async e => { e.preventDefault(); const only = /^(https:\/\/(?:maps\.app\.goo\.gl|www\.google\.com)\/\S+)$/.exec($('txt').value.trim())?.[1];
+    if (only && !Route.coords(only)) { $('imp-msg').textContent = 'Reading the list…'; const bad = await follow(only); if (!bad) { $('txt').value = ''; return; } if (bad !== LISTWHY.not_a_list) return $('imp-msg').textContent = bad; }
+    if (bring($('txt').value, e.submitter?.value || 'replace')) { $('txt').value = ''; $('dlg').close(); } else $('imp-msg').textContent = 'No shops found. Put one per line, or paste Google Maps links.'; };
   document.addEventListener('click', e => {
     const g = e.target.closest('[data-goto]'); if (g) return goto(g.dataset.goto); if (e.target.id === 'b-paste') return paste();
     const o = e.target.closest('[data-open]'); if (o) { openId = openId === o.dataset.open ? null : o.dataset.open; picking = null; editing = false; peek = null; draw(); $(o.id)?.focus({ preventScroll: true }); return; }
@@ -381,7 +519,6 @@ function wire() {
     if (e.target.id === 'b-now') { return change(() => S.days[day].at = nowMin(), 'force'); }
     if (e.target.id === 'b-find') return void (google && left ? link(act(day).filter(s => !placed(s))) : find());
     if (e.target.id === 'b-link') return void link(unlinked());
-    if (e.target.id === 'b-noday') return change(() => { const d = day; S.days.splice(d, 1); S.order.splice(d, 1); S.orig.splice(d, 1); S.stops.forEach(s => { if (s.day > d) s.day--; }); tried.clear(); day = Math.max(0, d - 1); $('dayd').close(); }, 'keep');
     const a = e.target.dataset?.act; if (!a) return; if (a === 'been') return visit(e.target.dataset.id, true); if (a === 'unpeek') { peek = null; return draw(); } if (a === 'edit') { editing = !editing; return draw(); } const s = S.stops.find(x => x.id === openId); if (!s) return;
     if (a === 'pick') { picking = picking ? null : s.id; draw(); if (picking && phone.matches) mapSize(true); }
     if (a === 'del') change(() => { S.stops = S.stops.filter(x => x !== s); S.days.forEach(d => { if (d.first === s.id) d.first = null; }); openId = null; });
@@ -408,7 +545,7 @@ function wire() {
     const f = t.id.slice(2);
     if (f === 'name' || f === 'addr') return change(() => { s[f] = t.value.trim() || s[f]; }, 'keep');
     if (f === 'open' || f === 'close') { const n = { open: s.open, close: s.close, [f]: v }; if (v == null || n.close <= n.open) { say('Closing time has to be after opening time. For a shop open past midnight, use 23:59.'); return draw(); } say(''); return change(() => Object.assign(s.own, n, { src: 'you' })); }
-    if (f === 'area' || f === 'note') return change(() => { s[f] = t.value.trim() || null; }, 'keep');
+    if (f === 'area' || f === 'note') return change(() => { s[f] = t.value.trim() || null; if (f === 'note') s.ownNote = true; }, 'keep');
     if (f === 'dwell') return change(() => s.dwell = Math.min(600, Math.max(0, +t.value || 0)));
     if (f === 'opt') return change(() => s.opt = t.checked);
     if (f === 'day') return change(() => { const to = +t.value; S.days[s.day].first === s.id && (S.days[s.day].first = null); s.day = to; s.done = false; tried.delete(to); S.orig.forEach((o, d) => S.orig[d] = o.filter(id => id !== s.id)); S.orig[to].push(s.id); });
@@ -448,7 +585,7 @@ async function load() {
   $('about').textContent = (google ? 'Hours and pins come from Google Maps. ' : '') + 'Travel times are estimates, not live traffic or timetables. Your trips are saved on this app’s server.';
   apply(); if (!wired) wire(); draw(); keepLocal();
   if (!j) say('No connection. Showing the copy on this device.'); else if (dirty) { if (j.rev === rev) push(); else conflict(j); }
-  if (!wired) startMap(j?.mapsKey); wired = true; show(); wantRoads();
+  if (!wired) startMap(j?.mapsKey); wired = true; show(); wantRoads(); checkList();
 }
 boot();
 }

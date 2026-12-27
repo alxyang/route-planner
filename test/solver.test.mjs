@@ -20,3 +20,10 @@ test('reads pasted lists', () => {
   A.equal(p.length, 2); A.equal(p[0].stops.length, 3); A.equal(p[0].start, 600); A.equal(p[0].firstHint, 'Alpha'); A.equal(p[0].stops[0].q, 'Alpha 9B'); A.equal(p[1].stops[0].close, 1140); A.deepEqual(p[1].stops.map(s => s.opt), [false, false, true]);
   const q = R.parse('Shop A, 12 High St closes 6pm\n- Shop B\nhttps://www.google.com/maps/place/Caf%C3%A9+X/@10.5,106.5,17z/data=!3d10.51!4d106.52')[0].stops; A.equal(q.length, 3); A.equal(q[0].close, 1080); A.equal(q[0].name, 'Shop A'); A.equal(q[2].lat, 10.51);
 });
+
+test('sharing shops over days: never on a day a shop is shut, spread over the free ones, neighbours together', () => {
+  const S = globalThis.Route, set = { mode: 'transit', maxWalk: 18 }, stops = Array.from({ length: 16 }, (_, i) => ({ id: i, lat: 25 + (i % 2) * .05 + i * .0004, lng: 121.5, dwell: 15, on: [i === 0 ? null : [600, 1200], i === 1 ? null : [600, 1200], [600, 1200]] }));
+  const r = S.solve([{ start: 600, end: 1200, stops }, { start: 600, end: 1200, stops: [] }, { start: 600, end: 1200, stops: [], fixed: true }], set, [], { cross: true, balance: true });
+  A.equal(r.orders[2].length, 0, 'a fixed day stays as it is'); A.equal(r.orders[0].length + r.orders[1].length, 16); A.ok(!r.orders[0].some(s => s.id === 0) && !r.orders[1].some(s => s.id === 1)); A.ok(Math.min(r.orders[0].length, r.orders[1].length) >= 6);
+  const mixed = r.orders.slice(0, 2).map(o => Math.min(o.filter(s => s.id % 2).length, o.filter(s => !(s.id % 2)).length)); A.ok(mixed.every(n => n <= 1), 'each day keeps to one side of town');
+});

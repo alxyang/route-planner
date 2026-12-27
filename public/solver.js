@@ -44,33 +44,37 @@
   }
   function rng(seed) { return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
-  // days: [{start, end, stops, first (id|null), from}]. Returns the best order for each day.
+  // days: [{start, end, stops, first (id|null), from, fixed}]. Returns the best order for each day.
+  // A stop's `on` gives its [open, close] on each day, null when shut. opt.cross lets stops change day (never in or out of a
+  // `fixed` one); opt.balance also shares them out by how long each day is, instead of filling as few days as possible.
   // Simulated annealing over moves, reversals and swaps; closing times cost far more than travel.
   function solve(days, set, roads, opt = {}) {
     const all = []; days.forEach(d => d.stops.forEach(s => all.push(s)));
     days.forEach(d => { if (d.from) all.push(d.from.stop); });
     const n = all.length, at = new Map(); all.forEach((s, i) => { if (!at.has(s)) at.set(s, i); });
     const D = all.map(a => Float64Array.from(all, b => a === b ? 0 : leg(a, b, set, roads).min));
-    const open = all.map(s => s.open), close = all.map(s => s.close), dwell = all.map(s => s.dwell);
+    const hrs = days.map((_, k) => all.map(s => s.on ? s.on[k] || [0, -1] : [s.open, s.close])), open = hrs.map(h => h.map(x => x[0])), close = hrs.map(h => h.map(x => x[1])), dwell = all.map(s => s.dwell);
     const pin = days.map(d => { const f = !d.from && d.first != null ? d.stops.find(s => s.id === d.first) : null; return f ? at.get(f) : -1; });
     const cost = (r, k) => {
-      const d = days[k]; let t = d.from ? d.from.at : d.start, p = d.from ? at.get(d.from.stop) : -1, tr = 0, pen = 0;
+      const d = days[k]; let t = d.from ? d.from.at : d.start, p = d.from ? at.get(d.from.stop) : -1, tr = 0, pen = 0, t0 = d.from ? t : -1, busy = 0; const op = open[k], cl = close[k];
       for (let i = 0; i < r.length; i++) {
         const s = r[i];
         if (p >= 0) { t += D[p][s]; tr += D[p][s]; }
-        if (t < open[s]) t = open[s];
-        t += dwell[s];
-        if (t > close[s]) pen += 300 + 10 * (t - close[s]);
+        if (t < op[s]) t = op[s];
+        if (t0 < 0) t0 = t;
+        t += dwell[s]; busy += dwell[s];
+        if (t > cl[s]) pen += 300 + 10 * (t - cl[s]);
         p = s;
       }
-      if (t > d.end) pen += 3 * (t - d.end);
+      if (t > d.end) pen += (opt.balance ? 10 : 3) * (t - d.end);
+      if (opt.balance) return r.length ? t - t0 + 0.5 * tr + pen + (busy + tr) ** 2 / Math.max(60, d.end - d.start) : 0;
       return r.length ? t + 0.5 * tr + pen : 0;
     };
     const greedy = k => {
       const left = days[k].stops.map(s => at.get(s)), r = []; let p = days[k].from ? at.get(days[k].from.stop) : -1;
       if (pin[k] >= 0) { r.push(pin[k]); left.splice(left.indexOf(pin[k]), 1); p = pin[k]; }
       while (left.length) {
-        let b = 0; for (let i = 1; i < left.length; i++) if (p >= 0 ? D[p][left[i]] < D[p][left[b]] : close[left[i]] < close[left[b]]) b = i;
+        let b = 0; for (let i = 1; i < left.length; i++) if (p >= 0 ? D[p][left[i]] < D[p][left[b]] : close[k][left[i]] < close[k][left[b]]) b = i;
         p = left.splice(b, 1)[0]; r.push(p);
       }
       return r;
@@ -86,7 +90,7 @@
       for (let i = 0; i < iters; i++) {
         const T = 25 * Math.pow(0.004, i / iters), k = R() * days.length | 0, r = cur[k], lo = pin[k] >= 0 ? 1 : 0;
         if (cross && R() < 0.3) {
-          const j = R() * days.length | 0; if (j === k || r.length <= lo) continue;
+          const j = R() * days.length | 0; if (j === k || r.length <= lo || days[j].fixed || days[k].fixed) continue;
           const q = cur[j], a = lo + (R() * (r.length - lo) | 0), lj = pin[j] >= 0 ? 1 : 0, b = lj + (R() * (q.length - lj + 1) | 0);
           const nr = r.slice(), nq = q.slice(); nq.splice(b, 0, nr.splice(a, 1)[0]);
           const ck = cost(nr, k), cj = cost(nq, j), dl = ck + cj - c[k] - c[j];

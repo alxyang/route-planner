@@ -1,4 +1,4 @@
-// The whole server: sign-in, the saved trips, and Google Places lookups. No dependencies.
+// The whole server: sign-in, the saved trips, shared Google Maps lists, and Google Places lookups. No dependencies.
 import { createServer } from 'node:http';
 import { createHmac, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
@@ -79,6 +79,31 @@ async function details(id) {
 }
 setInterval(() => { for (const [k, c] of cache) if (c.at < Date.now() - DAY) cache.delete(k); }, 36e5).unref();
 
+// ---- shared Google Maps lists. Google has no official way to read one, so this asks the address its own share page uses.
+// If Google changes that, the check fails with list_unreadable and nobody's plan is touched.
+const LISTS = env.GOOGLE_LISTS_BASE || 'https://www.google.com', SHORT = env.GOOGLE_SHORT_BASE || 'https://maps.app.goo.gl', lists = new Map();
+const listIn = s => /\/placelists\/list\/([\w-]{10,80})/.exec(s)?.[1] || /!11m\d+!2s([\w-]{10,80})/.exec(s)?.[1];
+const fetchList = async (url, o) => { try { return await fetch(url, { signal: AbortSignal.timeout(12000), ...o }); } catch { throw fail(502, 'list_unreachable'); } };
+async function listId(link) { // only ever fetches Google's own short links, and doesn't follow where they lead
+  let u; try { u = new URL(link); } catch { throw fail(400, 'not_a_list'); }
+  if (u.hostname === 'maps.app.goo.gl' && /^\/[\w-]{5,60}$/.test(u.pathname)) { const id = listIn((await fetchList(SHORT + u.pathname, { redirect: 'manual' })).headers.get('location') || ''); if (id) return id; }
+  else if (/^(www|maps)\.google\.com$/.test(u.hostname)) { const id = listIn(decodeURIComponent(u.pathname)); if (id) return id; }
+  throw fail(400, 'not_a_list');
+}
+async function readList(id, fresh) {
+  const c = lists.get(id); if (c && c.at > Date.now() - (fresh ? 5e3 : 120e3)) return c.v;
+  const r = await fetchList(`${LISTS}/maps/preview/entitylist/getlist?authuser=0&hl=en&gl=us&pb=${encodeURIComponent(`!1m1!1s${id}!2e2!3e2!4i500!16b1`)}`);
+  if (r.status === 404 || r.status === 403 || r.status === 400) throw fail(404, 'list_gone'); if (!r.ok) throw fail(502, 'list_unreachable');
+  let v; try {
+    const t = await r.text(), all = JSON.parse(t.slice(t.indexOf('['))), d = all[0]; if (d === null && all[2]?.[1] === id) throw 'gone'; if (d[0][0] !== id || typeof d[4] !== 'string') throw 0;
+    const str = (x, n) => typeof x === 'string' ? x.trim().slice(0, n) : '';
+    const places = (d[8] || []).map(i => { const a = i[1], lat = a[5]?.[2], lng = a[5]?.[3]; if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+      return { key: Array.isArray(a[6]) ? a[6].join(':').slice(0, 80) : lat.toFixed(5) + ',' + lng.toFixed(5), name: str(i[2], 200) || 'Pinned place', addr: str(a[4], 300), note: str(i[3], 500), lat, lng }; }).filter(Boolean);
+    v = { id, name: str(d[4], 200), places, whole: d[12] === places.length }; // when some are missing, nothing is reported as removed
+  } catch (e) { if (e === 'gone') throw fail(404, 'list_gone'); console.error('A shared list came back in a shape this app doesn’t know.'); throw fail(502, 'list_unreadable'); }
+  if (lists.size > 200) lists.clear(); lists.set(id, { at: Date.now(), v }); return v;
+}
+
 // ---- requests
 const PUB = new URL('./public/', import.meta.url);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
@@ -118,6 +143,10 @@ async function route(req, path, query, send) {
   if (is('DELETE', '/api/plan')) { // out of the list, but the file stays on the volume in case it was a mistake
     const id = tripId(query.get('trip') ?? ''); if (!trips.has(id)) throw fail(404, 'not_found');
     renameSync(file(fileOf(id)), file(`deleted-${Date.now()}-${id}.json`)); trips.delete(id); return send(200, { ok: true });
+  }
+  if (is('POST', '/api/list')) {
+    const { id, link, fresh } = await json(req); if (id != null && !/^[\w-]{10,80}$/.test(id)) throw fail(400, 'not_a_list');
+    return send(200, await readList(id ?? await listId(String(link ?? '')), !!fresh));
   }
   if (path.startsWith('/api/places/') && !GOOGLE) throw fail(404, 'google_off');
   if (is('POST', '/api/places/find')) {
