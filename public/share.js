@@ -9,9 +9,11 @@ function Sharing({ $, esc, api, hhmm, longDay, count, now, safe, hoursFor }) {
   const times = n => n.plans.map(p => p.rows.map(r => ({ id: r.stop.id, begin: r.begin, leave: r.leave, go: r.leg?.mode || null, min: r.leg?.min ?? null, wait: r.stop.done ? 0 : r.begin - r.arrive })));
 
   async function send() { // after a save, or when times change without one (Google's hours or road times came in)
-    clearTimeout(timer); const n = now(); if (!links.length || !n) return; if (n.busy) return void (timer = setTimeout(send, 3000)); const days = times(n), key = n.trip + JSON.stringify([days, n.unsure]); if (key === sent) return;
-    sent = key; try { await api('shares/times?trip=' + n.trip, 'PUT', { rev: n.rev, days, unsure: n.unsure }); } catch (e) { if (sent === key) sent = ''; }
+    clearTimeout(timer); const n = now(); if (!links.length || !n) return; if (n.busy) return void (timer = setTimeout(send, 1000)); const days = times(n), key = keyOf(n, days); if (key === sent) return;
+    sent = key; try { await api('shares/times?trip=' + n.trip, 'PUT', { rev: n.rev, days, unsure: n.unsure }); }
+    catch (e) { if (sent !== key) return; sent = ''; if (now()?.rev !== n.rev) soon(); else if (!e.status || e.status >= 500) { clearTimeout(timer); timer = setTimeout(send, 20000); } } // 409: another device has saved since, and sends its own
   }
+  const keyOf = (n, days) => n.trip + JSON.stringify([n.rev, days, n.unsure]); // each saved version is sent once, even when its times are the same: the server only uses times that are for the plan it has
   const soon = () => { if (!links.length) return; clearTimeout(timer); timer = setTimeout(send, 800); };
 
   function draw() {
@@ -40,7 +42,7 @@ function Sharing({ $, esc, api, hhmm, longDay, count, now, safe, hoursFor }) {
     if (busy) return; const trip = now().trip, day = scope(now()); busy = true; msg = ''; draw();
     try {
       if (!await safe(day ? now().day : null)) { msg = 'Your last changes aren’t saved to the server yet. Try again when you have a connection.'; return; }
-      const n = now(); if (n.trip !== trip) return; const days = times(n), r = await api('shares?trip=' + trip, 'POST', { rev: n.rev, days, unsure: n.unsure, day, notes }); links = r.shares; sent = trip + JSON.stringify([days, n.unsure]);
+      const n = now(); if (n.trip !== trip) return; const days = times(n), r = await api('shares?trip=' + trip, 'POST', { rev: n.rev, days, unsure: n.unsure, day, notes }); links = r.shares; sent = keyOf(n, days);
     } catch (e) { msg = why(e); } finally { busy = false; draw(); }
   }
   const copy = async (t, ok) => { try { await navigator.clipboard.writeText(t); tell(ok); return true; } catch (e) { return false; } };

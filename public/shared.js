@@ -1,4 +1,4 @@
-// The page behind a share link. It only ever reads: one address, asked again every minute while the page is in view.
+// The page behind a share link. It only ever reads: one address, asked again every 15 seconds while the page is in view.
 {
 const $ = id => document.getElementById(id), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'), phone = matchMedia('(max-width:760px)');
 const hhmm = m => { m = Math.round(m); return String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }, dur = m => { m = Math.round(m); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : ''); };
@@ -43,7 +43,7 @@ function gone() { T = null; raw = ''; document.title = 'Link not found'; documen
 async function load() {
   if (loading || document.hidden || !$('state')) return; loading = true;
   try {
-    const r = await fetch(path + '/plan', { signal: AbortSignal.timeout(30000), credentials: 'omit' }), v = r.headers.get('X-App'); if (r.status === 404) return gone(); if (!r.ok) throw 0;
+    const r = await fetch(path + '/plan', { signal: AbortSignal.timeout(14000), credentials: 'omit' }), v = r.headers.get('X-App'); if (r.status === 404) return gone(); if (!r.ok) throw 0;
     const t = await r.text(); if (v) { if (app && v !== app) return location.reload(); app = v; } at = new Date(); status('');
     if (t === raw) return; raw = t; const first = !T, was = T?.days[day]?.date; T = JSON.parse(t);
     if (first) { day = Math.max(0, T.days.findIndex(D => D.date === new Date().toLocaleDateString('en-CA'))); draw(); startMap(T.mapsKey); return; }
@@ -63,5 +63,5 @@ function drawMap() {
 async function startMap(key) { try { map = await RouteMap({ box: $('map'), key }); frame = ''; drawMap(); } catch (e) { $('map').textContent = 'The map didn’t load. The plan is still here.'; } }
 Look.onchange(() => { map?.look?.(); if (T) draw(); });
 $('tabs').onclick = e => { const b = e.target.closest('[data-d]'); if (b) { day = +b.dataset.d; pick = null; draw(); $('tab-' + day).focus({ preventScroll: true }); } };
-document.addEventListener('visibilitychange', load); addEventListener('online', load); setInterval(load, 60e3); load();
+document.addEventListener('visibilitychange', load); for (const e of ['online', 'pageshow', 'focus']) addEventListener(e, load); /* phones don't always say a page is back in view */ setInterval(load, 15e3); load();
 }
