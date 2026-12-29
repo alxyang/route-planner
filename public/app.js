@@ -23,7 +23,7 @@ const fresh = (name = 'My trip') => ({ v: 1, name, stops: [], days: [newDay(1)],
 
 // ---- your data and Google's. A shop's `own` holds what you typed or looked up elsewhere, and is all that gets saved.
 // apply() lays Google's position and hours over it for the day's date. Hours and pins you set yourself win.
-const OWN = ['lat', 'lng', 'pin', 'open', 'close', 'src'], KEEP = ['id', 'name', 'addr', 'q', 'gid', 'nog', 'dwell', 'day', 'opt', 'done', 'skip', 'area', 'note', 'out', 'lk', 'ownNote', 'star', 'rush', 'drop', 'stay', 'web', 'insta', 'doneAt'];
+const OWN = ['lat', 'lng', 'pin', 'open', 'close', 'src'], KEEP = ['id', 'name', 'addr', 'q', 'gid', 'nog', 'dwell', 'day', 'opt', 'done', 'skip', 'area', 'note', 'out', 'lk', 'ownNote', 'star', 'rush', 'drop', 'stay', 'web', 'insta', 'doneAt', 'sought'];
 const FLAGS = ['star', 'rush', 'stay', 'ownNote'], LAID = ['shut', 'off', 'dayOff', 'on', 'own', 'more']; // flags are always written out, so the server can tell "off" from "this page doesn't know about it"; LAID is worked out here and never saved
 const pack = () => ({ ...S, manual: S.days.some(D => D.manual), stops: S.stops.map(s => ({ ...s.more, ...Object.fromEntries(KEEP.filter(k => s[k] != null).map(k => [k, s[k]])), ...Object.fromEntries(FLAGS.map(k => [k, !!s[k]])), lk: s.lk || false, ...s.own })) });
 const unpack = p => ({ ...fresh(), ...p, days: p.days.map(D => ({ ...D, manual: D.manual ?? !!p.manual })), stops: p.stops.map(s => ({ ...s, ...(s.out === 'You left this one out' ? { out: NOPE } : {}), more: Object.fromEntries(Object.entries(s).filter(([k]) => ![...KEEP, ...OWN, ...LAID].includes(k))), own: Object.fromEntries(OWN.map(k => [k, s[k] ?? null])) })) }); // `manual` marks a day whose order you set yourself; it used to cover the whole trip. Then the old wording for a struck-out shop; `more`: anything a newer version of this app saved, passed back untouched
@@ -426,7 +426,11 @@ async function hours(days, { again = false, may } = {}) {
   }
   socials(); return wrong;
 }
-const show = () => hours([day]); // only the day on screen: opening every day each time would use up the month's lookups
+const show = async () => { await hours([day]); await seek([day]); }; // only the day on screen: opening every day each time would use up the month's lookups
+// Shops from your list that were never matched to Google, say because there was no signal when they came in. One that Google doesn't know is looked for once.
+async function seek(days) {
+  if (!google || !left || busy || !S) return; const l = days.flatMap(act).filter(s => s.lk && !s.gid && !s.nog && !s.sought && going(s)); if (l.length) await link(l);
+}
 async function again() { if (busy) return; const n = undo.length; if (!await hours([day], { again: true }) && S && undo.length === n) brief('Hours are up to date.'); }
 const looked = new Set();
 async function socials() { // Google doesn't know a shop's Instagram, so the server looks for it on the shop's own website
@@ -435,16 +439,18 @@ async function socials() { // Google doesn't know a shop's Instagram, so the ser
   socials();
 }
 async function link(list) { // match shops to Google places
-  if (busy) return; const found = []; let error = '';
+  const mine = trip, found = [], tried = []; let error = ''; while (busy) await pause(200); if (mine !== trip) return; // hours may be loading: wait for them, or these shops would be forgotten
+  list = list.map(s => S.stops.find(x => x.id === s.id)).filter(s => s && !s.gid && !s.nog); if (!list.length) return;
   for (const [i, s] of list.entries()) {
     busy = `Finding ${i + 1} of ${list.length} on Google: ${s.name}`; drawGoogle(); drawLost();
     const near = placed(s) ? s : S.stops.find(x => x !== s && placed(x)), at = near && { lat: near.lat, lng: near.lng };
     try { let r = await api('places/find', 'POST', { q: s.q, near: at });
       if (s.lk && placed(s)) { const off = p => !p || p.lat == null || Route.metres(p, s) > 120; if (off(r.place) && s.q !== s.name) r = await api('places/find', 'POST', { q: s.name, near: at }); if (off(r.place)) r.place = null; } // somewhere else: not this shop
-      left = r.left; if (r.place) { G.set(r.place.id, r.place); found.push([s.id, r.place.id]); } }
-    catch (e) { if (e.status === 401) { login(); } if (e.code === 'cap') left = 0; error = e.code; if (e.code !== 'gone') break; }
+      left = r.left; if (r.place) { G.set(r.place.id, r.place); found.push([s.id, r.place.id]); } tried.push(s.id); }
+    catch (e) { if (e.status === 401) { login(); } if (e.code === 'cap') left = 0; error = e.code; if (e.code !== 'gone') break; tried.push(s.id); }
+    if (mine !== trip) return void (busy = '');
   }
-  busy = ''; socials(); if (found.length) change(() => found.forEach(([id, gid]) => { const s = S.stops.find(x => x.id === id); if (s) s.gid = gid; })); else { drawGoogle(); drawLost(); }
+  busy = ''; socials(); S.stops.forEach(s => { if (tried.includes(s.id)) s.sought = true; }); if (tried.length) save(); if (found.length) change(() => found.forEach(([id, gid]) => { const s = S.stops.find(x => x.id === id); if (s) s.gid = gid; })); else { drawGoogle(); drawLost(); }
   say((error ? why(error) + ' ' : '') + `Matched ${found.length} of ${list.length}. Open a shop to check Google has the right one.`);
 }
 
@@ -495,7 +501,7 @@ function replan() { // share everything still to visit out again over the free d
   change(() => { openId = peek = null; }, 'keep'); return planDays();
 }
 async function planDays(guess) {
-  const mine = trip; say('Planning your days…'); while (busy) await pause(200); if (mine !== trip) return; if (!guess) { retry(); await hours(S.days.map((_, d) => d)); } if (mine !== trip) return;
+  const mine = trip; say('Planning your days…'); while (busy) await pause(200); if (mine !== trip) return; if (!guess) { retry(); const all = S.days.map((_, d) => d); await seek(all); if (mine !== trip) return; await hours(all); } if (mine !== trip) return;
   if (!guess && S.stops.some(s => going(s) && unsure(s))) return say(`Google’s hours for ${lacking(S.stops)} aren’t available, so your shops stay where they were.`, [['Re-plan anyway', () => planDays(true)]]);
   S.days.forEach(D => { D.first = null; D.manual = false; }); S.stops.forEach(s => { s.drop = null; }); kept.clear(); apply(); optimise(true, [], guess); S.orig = S.order.map(o => o.slice()); save(); draw(); wantRoads();
   const late = plans.map((p, d) => [d, Math.max(p.rows.some(r => !r.stop.done) ? p.finish - S.days[d].end : 0, p.late ? 1 : 0)]).filter(x => x[1] > 1 || plans[x[0]].late), n = S.stops.filter(s => !s.done && placed(s) && !s.shut).length, used = plans.filter(p => p.rows.some(r => !r.stop.done)).length;

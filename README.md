@@ -26,7 +26,7 @@ Both are needed: Google only allows its place data on its own map. Without them 
 
 **What is stored.** Google's terms allow keeping place IDs but not hours or websites, so only IDs are saved. Hours and positions are held in the server's memory for up to 24 hours; a restart, an update or a sleeping service means fetching them again.
 
-**When it looks things up.** Each shop is one lookup, unless the server still remembers it. Opening the app looks up the day on screen, and another day when you open it. **Re-plan all days**, changing your dates and sharing the whole trip look up every day; a star looks up the earlier days it could move to. **Refresh hours** asks again for the day on screen, unless that was done in the last ten minutes. A day with shops whose hours aren't known keeps its order: nothing is planned around made-up hours unless you choose **Re-plan anyway**.
+**When it looks things up.** Each shop is one lookup, unless the server still remembers it. Opening the app looks up the day on screen, and another day when you open it. **Re-plan all days**, changing your dates and sharing the whole trip look up every day; a star looks up the earlier days it could move to. A shop new on your list is matched to Google when it comes in, or when you next open its day. **Refresh hours** asks again for the day on screen, unless that was done in the last ten minutes. A day with shops whose hours aren't known keeps its order: nothing is planned around made-up hours unless you choose **Re-plan anyway**.
 
 ### Other variables
 
