@@ -102,5 +102,7 @@ dialog h2{margin:0 0 14px}.stack{display:grid;grid-template-columns:repeat(2,min
 .group h2 button{min-height:36px;padding:0 12px;font-size:14px;font-family:inherit;letter-spacing:0;margin-inline-start:auto;color:var(--ink)}
 .lifted[data-count]::after{content:attr(data-count);position:absolute;inset:-16px 10px auto auto;padding:2px 10px;border-radius:99px;background:var(--ink);color:var(--bg);font-size:13px;font-weight:700}
 #next .acts>.undo{flex:0 1 auto}
+@media(max-width:760px){body:has(#next .days) main{padding-bottom:calc(var(--bar) + 84px)}}
+#next .days{display:flex;gap:12px;align-items:center;margin:0;min-width:0}#next .days .sub{flex:none}#next .days .acts{flex:1;min-width:0;margin:-4px;padding:4px;flex-wrap:nowrap;overflow-x:auto}#next .days .acts>*{flex:1 0 auto;min-width:76px}
 [data-theme=label] .picked .n{background:none!important}[data-theme=label] .picked .n:not(.star)::before{background:var(--ink)!important;-webkit-mask-image:var(--full);mask-image:var(--full)}
 [data-theme=signs] .area h2 button{grid-area:2/3;align-self:end}.group h2 button{white-space:nowrap}

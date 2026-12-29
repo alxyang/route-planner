@@ -139,16 +139,18 @@ function rush(id, on) {
 
 // Putting a shop on a day yourself
 const outAll = () => plans.reduce((a, p) => a + outFor(p.run, null), 0);
-function moveTo(id, to) {
-  const s = S.stops.find(x => x.id === id), from = s.day, was = outAll(), hadTime = plans[from].rows.some(r => r.stop === s);
+function moveTo(ids, to) { // one shop, or several picked together
+  const all = ids.map(id => S.stops.find(x => x.id === id)), many = all.length > 1, shut = many ? all.filter(s => !s.done && closedOn(s, to)) : [], been = many ? all.filter(s => s.done) : [], l = all.filter(s => !shut.includes(s) && !been.includes(s)); if (!l.length) return;
+  const from = l[0].day, was = outAll(), hadTime = l.every(s => plans[from].rows.some(r => r.stop === s)); ids = l.map(s => s.id); picked.clear(); sorting = false;
   change(() => {
-    [S.order, S.orig].forEach(o => o.forEach((l, d) => { o[d] = l.filter(k => k !== id); })); S.days.forEach(D => { if (D.first === id) D.first = null; });
-    Object.assign(s, { day: to, stay: true, drop: null, done: false, doneAt: null }); apply();
-    const p = evalDay(to), l = p.rows.map(r => r.stop).filter(x => x !== s), at = placed(s) && !s.shut ? slot(s, to, l.filter(x => !x.done), true) : null; // into the best gap, for when you've set the order yourself
-    const ids = l.map(x => x.id), next = at && l.filter(x => !x.done)[at.i]; ids.splice(next ? ids.indexOf(next.id) : ids.length, 0, id); S.order[to] = [...ids, ...S.order[to].filter(k => !ids.includes(k))]; S.orig[to].push(id);
+    [S.order, S.orig].forEach(o => o.forEach((x, d) => { o[d] = x.filter(k => !ids.includes(k)); })); S.days.forEach(D => { if (ids.includes(D.first)) D.first = null; });
+    l.forEach(s => Object.assign(s, { day: to, stay: true, drop: null, done: false, doneAt: null })); apply();
+    const there = evalDay(to).rows.map(r => r.stop).filter(x => !l.includes(x)), at = l.every(s => placed(s) && !s.shut) ? slot(l, to, there.filter(x => !x.done), true) : null; // into the best gap, for when you've set the order yourself
+    const o = there.map(x => x.id), next = at && there.filter(x => !x.done)[at.i]; o.splice(next ? o.indexOf(next.id) : o.length, 0, ...ids); S.order[to] = [...o, ...S.order[to].filter(k => !o.includes(k))]; S.orig[to].push(...ids);
   });
-  const x = S.stops.find(v => v.id === id), r = plans[to].rows.find(v => v.stop.id === id), by = Math.round(outAll() - was), over = plans[to].finish - S.days[to].end, blind = held(to);
-  tip = { id, move: true, head: `${x.name}: ${r && !blind ? when({ day: to, begin: r.begin }) : dayName(to)}`, text: [from === to ? 'It stays on this day from now on.' : `Moved from ${dayName(from)}.`, blind ? (to === day ? '' : 'Open that day to see its time.') : r && hadTime && from !== to && !held(from) ? costs(by) : '', blind ? '' : r?.over > 0 ? 'It closes before you’d finish there.' : over > 5 ? `${dayName(to)} now runs ${dur(over)} over.` : ''].filter(Boolean).join(' '), jump: to !== day };
+  const rows = plans[to].rows.filter(v => ids.includes(v.stop.id)), r = rows[0], late = rows.filter(v => v.over > 0).length, by = Math.round(outAll() - was), over = plans[to].finish - S.days[to].end, blind = held(to), n = l.length, name = S.stops.find(v => v.id === ids[0]).name;
+  tip = { id: ids[0], move: true, head: n > 1 ? `${n} shops: ${dayName(to)}` : `${name}: ${r && !blind ? when({ day: to, begin: r.begin }) : dayName(to)}`, text: [from === to ? 'It stays on this day from now on.' : `Moved from ${dayName(from)}.`, shut.length ? `${inWords(shut.map(s => s.name))} ${shut.length > 1 ? 'are' : 'is'} closed on ${dayName(to)}, so ${shut.length > 1 ? 'they' : 'it'} stayed.` : '', been.length ? 'Visited shops stayed.' : '',
+    blind ? (to === day ? '' : `Open that day to see ${n > 1 ? 'their times' : 'its time'}.`) : r && hadTime && from !== to && !held(from) ? costs(by) : '', blind ? '' : late ? n > 1 ? `${late === 1 ? 'One of them closes' : late + ' of them close'} before you’d finish there.` : 'It closes before you’d finish there.' : over > 5 ? `${dayName(to)} now runs ${dur(over)} over.` : ''].filter(Boolean).join(' '), jump: to !== day };
   drawNext(plans[day]);
 }
 const costs = by => Math.abs(by) < 4 ? 'Your total time barely changes.' : by > 0 ? `That adds ${dur(by)} in all.` : `That saves ${dur(-by)} in all.`;
@@ -164,10 +166,10 @@ function place(ids, before) { // dropped above the shop `before`, or at the end
   tip = { id: x.stop.id, move: true, head: `${many ? count(ids.length, 'shops') + ', from' : x.stop.name + ':'} ${hhmm(x.begin)}`, text: [costs(Math.round(outFor(q.run, null) - was)), bad ? many ? `${bad === 1 ? 'One of them closes' : bad + ' of them close'} before you’d finish there.` : 'It closes before you’d finish there.' : others ? `${others === 1 ? 'One shop' : others + ' shops'} would close before you’re done there.` : over > 5 ? `The day now runs ${dur(over)} over.` : '', mine ? '' : 'This day now keeps your order.'].filter(Boolean).join(' ') };
   drawNext(q);
 }
-// The gap on day k where a shop adds least; `any` takes one even if the day then runs over
+// The gap on day k where a shop, or a list of them kept together, adds least; `any` takes one even if the day then runs over
 function slot(s, k, l, any) {
-  const E = S.days[k], h = hoursOn({ ...s, drop: null }, k), done = visited(k), from = done.length ? { stop: done[done.length - 1], at: evalDay(k).last } : null, t0 = Route.schedule(l, startOf(E), S.set, roads, from).finish; let best = null;
-  for (let i = 0; i <= l.length; i++) { const q = Route.schedule([...l.slice(0, i), { ...s, open: h.open, close: h.close }, ...l.slice(i)], startOf(E), S.set, roads, from), add = q.finish - t0 + (any ? 1000 * q.late : 0); if ((any || !q.late && q.finish <= E.end) && (!best || add < best.add)) best = { k, i, add }; }
+  const E = S.days[k], put = [s].flat().map(x => { const h = hoursOn({ ...x, drop: null }, k); return { ...x, open: h.open, close: h.close }; }), done = visited(k), from = done.length ? { stop: done[done.length - 1], at: evalDay(k).last } : null, t0 = Route.schedule(l, startOf(E), S.set, roads, from).finish; let best = null;
+  for (let i = 0; i <= l.length; i++) { const q = Route.schedule([...l.slice(0, i), ...put, ...l.slice(i)], startOf(E), S.set, roads, from), add = q.finish - t0 + (any ? 1000 * q.late : 0); if ((any || !q.late && q.finish <= E.end) && (!best || add < best.add)) best = { k, i, add }; }
   return best;
 }
 
@@ -319,7 +321,7 @@ function row(r, i) {
 const back = () => undo.length ? '<button class="undo" data-act="undo">Undo</button>' : '';
 function drawNext(p) {
   if (sorting) {
-    $('next').hidden = false; $('next').innerHTML = `<div class="who" role="status"><span><b>${picked.size ? `${count(picked.size, picked.size === 1 ? 'shop' : 'shops')} picked` : tip ? esc(tip.head) : 'Drag shops into the order you want'}</b><span class="sub">${picked.size ? picked.size === 1 ? 'Tap others to move them together.' : 'Drag any of them and the rest come along.' : tip ? esc(tip.text) : 'To move several together, tap them first.'}</span></span></div>
+    $('next').hidden = false; $('next').innerHTML = `<div class="who" role="status"><span><b>${picked.size ? `${count(picked.size, picked.size === 1 ? 'shop' : 'shops')} picked` : tip ? esc(tip.head) : 'Drag shops into the order you want'}</b><span class="sub">${picked.size ? picked.size === 1 ? 'Tap others to move them together.' : 'Drag any of them and the rest come along.' : tip ? esc(tip.text) : 'To move several together, tap them first.'}</span></span></div>${groupDays()}
     <div class="acts"><button class="main" data-act="sorted">Done</button>${picked.size ? '<button data-act="unpick">Clear</button>' : back()}</div>`; return;
   }
   if (tip) {
@@ -336,9 +338,15 @@ function drawNext(p) {
 const gurl = s => { const u = G.get(s.gid)?.url || ''; return u.startsWith('https://') ? u : gmap(s.q); };
 const gmap = q => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
 const dirs = (s, leg) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(s.q)}${s.gid ? '&destination_place_id=' + encodeURIComponent(s.gid) : ''}&travelmode=${!leg || leg.mode === 'walk' ? 'walking' : S.set.mode}`; // from wherever the phone is
+const closedOn = (s, k) => !!hoursOn({ ...s, drop: null }, k).shut, noDay = (l, k) => S.days[k].off ? 'day off' : over(S.days[k]) ? 'past' : l.every(s => closedOn(s, k)) ? 'closed' : ''; // why these shops can't go to day k
+const dayBtn = (k, no, on) => `<button data-move="${k}"${on == null ? '' : ` aria-pressed="${on}"`}${no ? ' disabled' : ''}>${esc(dayName(k))}${no ? `<span>${no}</span>` : ''}</button>`;
+function groupDays() { // for the shops picked while reordering
+  const l = S.stops.filter(s => picked.has(s.id) && !s.done); if (!l.length || S.days.length < 2) return '';
+  return `<div class="days" role="group" aria-label="Move to another day"><span class="sub">Move to</span><div class="acts">${S.days.map((_, k) => k === day ? '' : dayBtn(k, noDay(l, k))).join('')}</div></div>`;
+}
 function dayPick(s) {
   if (S.days.length < 2 || s.done || s.out || s.shut && !s.dayOff && !s.drop) return '';
-  return `<div class="days" role="group" aria-label="Day for ${esc(s.name)}"><span class="sub">Day</span><div class="acts">${S.days.map((D, k) => { const no = D.off ? 'day off' : over(D) ? 'past' : hoursOn({ ...s, drop: null }, k).shut ? 'closed' : ''; return `<button data-move="${k}" aria-pressed="${k === s.day && !s.drop}"${no ? ' disabled' : ''}>${esc(dayName(k))}${no ? `<span>${no}</span>` : ''}</button>`; }).join('')}</div>${s.stay ? '<p class="sub">You chose this day, so planning leaves it here. <button class="link" data-act="unstay">Let the app choose</button></p>' : ''}</div>`;
+  return `<div class="days" role="group" aria-label="Day for ${esc(s.name)}"><span class="sub">Day</span><div class="acts">${S.days.map((_, k) => dayBtn(k, noDay([s], k), k === s.day && !s.drop)).join('')}</div>${s.stay ? '<p class="sub">You chose this day, so planning leaves it here. <button class="link" data-act="unstay">Let the app choose</button></p>' : ''}</div>`;
 }
 function editor(s, i, r) {
   const f = (k, label, html) => `<label for="e-${k}">${label}${html}</label>`;
@@ -696,7 +704,7 @@ function wire() {
     const st = e.target.closest('[data-star]'); if (st) { star(st.dataset.star); $(st.id)?.focus({ preventScroll: true }); return; }
     const bk = e.target.closest('[data-back]'); if (bk) return change(() => { const x = S.stops.find(x => x.id === bk.dataset.back); x.out = x.drop = null; if (S.days[x.day]) kept.add(dayKey(x.day)); }, 'auto', [bk.dataset.back]);
     const j = e.target.closest('[data-jump]'); if (j) { day = S.stops.find(x => x.id === j.dataset.jump).day; goto(j.dataset.jump); return void show(); }
-    const mv = e.target.closest('[data-move]'); if (mv) return moveTo(openId, +mv.dataset.move);
+    const mv = e.target.closest('[data-move]'); if (mv) return moveTo(sorting ? along([...picked][0]) : [openId], +mv.dataset.move);
     const al = e.target.closest('[data-all]'); if (al) { const l = al.dataset.all.split(' '), on = !l.every(x => picked.has(x)); l.forEach(x => on ? picked.add(x) : picked.delete(x)); tip = null; return draw(); }
     const o = e.target.closest('[data-open]'); if (o && sorting && o.hasAttribute('aria-pressed')) { const id = o.dataset.open; picked.has(id) ? picked.delete(id) : picked.add(id); tip = null; draw(); $(o.id)?.focus({ preventScroll: true }); return; }
     if (o) { tip = null; openId = openId === o.dataset.open ? null : o.dataset.open; picking = null; editing = false; peek = null; draw(); $(o.id)?.focus({ preventScroll: true }); return; }
